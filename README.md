@@ -491,7 +491,7 @@ interrupted repair may lose both old records; no automatic repair/retry occurs.
 The stock adaptation retains bounded MQTT subscriptions, streamed payloads,
 borrowed WebSocket receive buffers, typed Klippy-state decoding with collision
 fallback, reusable protocol workers and owned native TCP storage. Protocol
-connections use a first-party `internal/nativetcp` adapter over public lneto
+connections use a first-party `nativetcp` adapter over public lneto
 `Conn.Configure`, `StackAsync.DialTCP` and `Conn.Abort`, not private additions
 to TinyGo's `net`. Each protocol retains TX4096/RX1024/queue4 and one native
 Conn. Retirement revokes admission, joins the frame-pump gate, aborts and drains

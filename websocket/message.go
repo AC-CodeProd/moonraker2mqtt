@@ -1,7 +1,7 @@
 package websocket
 
 import (
-	"moonraker2mqtt/internal/diagjson"
+	"moonraker2mqtt/diagjson"
 )
 
 func (e *RPCError) Error() string {

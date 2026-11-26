@@ -15,8 +15,8 @@ import (
 	"github.com/soypat/lneto/tcp"
 	"github.com/soypat/lneto/x/xnet"
 	"moonraker2mqtt/config"
-	"moonraker2mqtt/internal/nativetcp"
 	"moonraker2mqtt/logger"
+	"moonraker2mqtt/nativetcp"
 )
 
 type nativeBrokerOwner struct {

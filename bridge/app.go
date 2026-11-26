@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"moonraker2mqtt/config"
-	"moonraker2mqtt/internal/diagjson"
+	"moonraker2mqtt/diagjson"
 	"moonraker2mqtt/logger"
 	"moonraker2mqtt/moonraker"
 	"moonraker2mqtt/mqtt"

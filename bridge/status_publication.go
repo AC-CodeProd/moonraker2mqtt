@@ -1,6 +1,6 @@
 package bridge
 
-import "moonraker2mqtt/internal/diagjson"
+import "moonraker2mqtt/diagjson"
 
 // Each queried object owns its encoded bytes through synchronous Publish.
 // Release drops only our reference, including on error or panic unwinding.

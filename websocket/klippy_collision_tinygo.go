@@ -4,7 +4,7 @@ package websocket
 
 import (
 	"bytes"
-	"moonraker2mqtt/internal/diagjson"
+	"moonraker2mqtt/diagjson"
 	"strings"
 )
 

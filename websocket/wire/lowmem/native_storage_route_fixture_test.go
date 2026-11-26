@@ -11,7 +11,7 @@ import (
 	"github.com/soypat/lneto"
 	"github.com/soypat/lneto/tcp"
 	"github.com/soypat/lneto/x/xnet"
-	"moonraker2mqtt/internal/nativetcp"
+	"moonraker2mqtt/nativetcp"
 
 	"net"
 	"net/http"

@@ -2,6 +2,6 @@
 
 package websocket
 
-import "moonraker2mqtt/internal/nativetcp"
+import "moonraker2mqtt/nativetcp"
 
 func newNativeDialOwner() (nativeDialOwner, error) { return nativetcp.New() }

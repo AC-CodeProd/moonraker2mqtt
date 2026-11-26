@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"moonraker2mqtt/internal/shutdown"
+	"moonraker2mqtt/shutdown"
 )
 
 var (

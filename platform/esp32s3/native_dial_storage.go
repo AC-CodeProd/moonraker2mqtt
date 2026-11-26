@@ -4,7 +4,7 @@ package esp32s3
 
 import (
 	"context"
-	"moonraker2mqtt/internal/nativetcp"
+	"moonraker2mqtt/nativetcp"
 	"moonraker2mqtt/platform/esp32s3/network"
 	"net"
 	"net/netip"

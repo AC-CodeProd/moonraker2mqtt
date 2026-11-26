@@ -497,7 +497,7 @@ L'adaptation standard conserve les abonnements MQTT bornés, les payloads en
 flux, les buffers de réception WebSocket empruntés, le décodage typé de l'état
 Klippy avec repli en cas de collision, les workers réutilisables et la réservation
 TCP native. Les connexions passent par l'adaptateur applicatif
-`internal/nativetcp` utilisant uniquement `Conn.Configure`, `StackAsync.DialTCP`
+`nativetcp` utilisant uniquement `Conn.Configure`, `StackAsync.DialTCP`
 et `Conn.Abort` publics, sans extension privée du `net` TinyGo. Chaque protocole
 conserve TX4096/RX1024/file4 et un Conn natif. Le retrait ferme les admissions,
 joint la barrière de pompe réseau, interrompt puis draine les appels admis avant

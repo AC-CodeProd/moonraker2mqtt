@@ -2,7 +2,7 @@ package config
 
 import (
 	"fmt"
-	"moonraker2mqtt/internal/diagjson"
+	"moonraker2mqtt/diagjson"
 	"strings"
 	"time"
 )

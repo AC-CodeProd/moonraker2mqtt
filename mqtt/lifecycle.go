@@ -8,7 +8,7 @@ import (
 	"net"
 	"sync"
 
-	"moonraker2mqtt/internal/shutdown"
+	"moonraker2mqtt/shutdown"
 )
 
 // mqttLifecycle is retained by the client, never by a per-attempt Config or a

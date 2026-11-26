@@ -18,7 +18,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
-	"moonraker2mqtt/internal/diagjson"
+	"moonraker2mqtt/diagjson"
 	"net"
 	"net/http"
 	"net/url"

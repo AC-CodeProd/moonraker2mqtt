@@ -19,8 +19,8 @@ import (
 
 	native "github.com/soypat/natiu-mqtt"
 	"moonraker2mqtt/config"
-	"moonraker2mqtt/internal/shutdown"
 	"moonraker2mqtt/logger"
+	"moonraker2mqtt/shutdown"
 )
 
 const MaxPayload = 4096

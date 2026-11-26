@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"moonraker2mqtt/internal/diagjson"
+	"moonraker2mqtt/diagjson"
 	wire "moonraker2mqtt/websocket/wire/lowmem"
 	"strings"
 	"time"

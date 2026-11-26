@@ -15,7 +15,7 @@ test:
 vet:
 	$(GO) vet ./...
 test-firmware-adapter:
-	$(GO) test -tags='natiu lowmem native_storage_fixture' ./mqtt ./websocket ./websocket/wire/lowmem ./bridge ./moonraker ./internal/nativetcp ./platform/esp32s3/network
+	$(GO) test -tags='natiu lowmem native_storage_fixture' ./mqtt ./websocket ./websocket/wire/lowmem ./bridge ./moonraker ./nativetcp ./platform/esp32s3/network
 # Stock compiler only. Outputs are NOT an installation/ROM-boot qualification.
 # In particular firmware-raw.bin still needs independently reviewed image-header
 # formatting (RAM digest + appended XIP); see both READMEs before any installation.

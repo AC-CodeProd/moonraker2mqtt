@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"moonraker2mqtt/config"
-	"moonraker2mqtt/internal/shutdown"
 	"moonraker2mqtt/logger"
+	"moonraker2mqtt/shutdown"
 )
 
 type retireRetryOwner struct {
