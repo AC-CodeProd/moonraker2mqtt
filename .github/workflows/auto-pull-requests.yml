@@ -79,9 +79,33 @@ jobs:
           name: coverage-report-${{ matrix.variant }}
           path: coverage.out
 
+  mqtt-disconnect-regression:
+    name: MQTT disconnect regression (Go 1.26)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache-dependency-path: go.sum
+
+      - name: Run MQTT disconnect regression
+        shell: bash
+        run: |
+          # Fail even if go test exits successfully without selecting the test.
+          go test -count=1 -v -tags=natiu,lowmem,native_storage_fixture -run '^TestDisconnectWriteCause$' ./mqtt |
+            awk '{ print } /^--- PASS: TestDisconnectWriteCause \(/ { ran = 1 } END { exit !ran }'
+
   open-or-update-pull-request:
     runs-on: ubuntu-latest
-    needs: [test, lint]
+    needs: [test, lint, mqtt-disconnect-regression]
     steps:
       - name: Extract branch
         id: ctx
