@@ -71,11 +71,11 @@ func (o *PublicOwner) DialContext(ctx context.Context, network, address string) 
 	return o.DialAddr(ctx, remote)
 }
 
-func (o *PublicOwner) DialAddr(ctx context.Context, remote netip.AddrPort) (net.Conn, error) {
+func (o *PublicOwner) DialAddr(parent context.Context, remote netip.AddrPort) (net.Conn, error) {
 	if !remote.Addr().Is4() || remote.Port() == 0 {
 		return nil, errors.New("native TCP requires IPv4 address")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
 	o.serial.Lock()
 	defer o.serial.Unlock()
@@ -100,12 +100,16 @@ func (o *PublicOwner) DialAddr(ctx context.Context, remote netip.AddrPort) (net.
 		return nil, errors.New("native TCP generation exhausted")
 	}
 	o.stack.gate.Lock()
-	// The pump can hold this gate past the context deadline. Check admission
-	// here, before opening a generation or mutating the stack (including ARP).
-	if e := ctx.Err(); e != nil {
+	// The parent can expire while the pump holds the gate, before cancellation
+	// reaches the dial context. Check both before touching the stack (including ARP).
+	admissionErr := ctx.Err()
+	if admissionErr == nil {
+		admissionErr = parent.Err()
+	}
+	if admissionErr != nil {
 		o.stack.gate.Unlock()
 		o.mu.Unlock()
-		return nil, e
+		return nil, admissionErr
 	}
 	o.generation++
 	o.mu.Unlock()

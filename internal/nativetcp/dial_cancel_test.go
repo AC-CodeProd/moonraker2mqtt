@@ -16,6 +16,22 @@ import (
 	"github.com/soypat/lneto/x/xnet"
 )
 
+// Model a parent whose Done closes before cancellation reaches its child.
+type heldDialPropagation struct {
+	context.Context
+	release <-chan struct{}
+}
+
+// Hide the standard library's private context key so it uses AfterFunc.
+func (c heldDialPropagation) Value(any) any { return nil }
+
+func (c heldDialPropagation) AfterFunc(f func()) func() bool {
+	return context.AfterFunc(c.Context, func() {
+		<-c.release
+		f()
+	})
+}
+
 // Hold the real production pump gate. Do not cancel until the DialAddr
 // goroutine is in DialAddr waiting on that gate, beyond the early check.
 func TestPublicOwnerPumpAdmissionCancellation(t *testing.T) {
@@ -25,6 +41,9 @@ func TestPublicOwnerPumpAdmissionCancellation(t *testing.T) {
 	}{
 		{"cancel", func() (context.Context, context.CancelFunc) { return context.WithCancel(context.Background()) }},
 		{"deadline", func() (context.Context, context.CancelFunc) {
+			return context.WithTimeout(context.Background(), 500*time.Millisecond)
+		}},
+		{"deadline_before_propagation", func() (context.Context, context.CancelFunc) {
 			return context.WithTimeout(context.Background(), 500*time.Millisecond)
 		}},
 	} {
@@ -54,6 +73,11 @@ func TestPublicOwnerPumpAdmissionCancellation(t *testing.T) {
 			}()
 			ctx, cancel := tc.stop()
 			defer cancel()
+			if tc.name == "deadline_before_propagation" {
+				propagate := make(chan struct{})
+				defer close(propagate)
+				ctx = heldDialPropagation{Context: ctx, release: propagate}
+			}
 			beforeID := *o.conn.ConnectionID()
 			target := netip.MustParseAddrPort("192.0.2.55:1883")
 			result := make(chan dialResult, 1)
