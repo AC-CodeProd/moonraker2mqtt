@@ -80,7 +80,7 @@ func (o *PublicOwner) DialAddr(ctx context.Context, remote netip.AddrPort) (net.
 	o.serial.Lock()
 	defer o.serial.Unlock()
 	o.mu.Lock()
-	busy := o.active
+	busy, used := o.active, o.generation != 0
 	o.mu.Unlock()
 	if busy {
 		return nil, errors.New("native TCP generation not retired")
@@ -88,19 +88,28 @@ func (o *PublicOwner) DialAddr(ctx context.Context, remote netip.AddrPort) (net.
 	if e := ctx.Err(); e != nil {
 		return nil, e
 	}
-	// A closed wrapper is not itself a drain receipt. Even callers which have
-	// not explicitly retired must join all admitted operations before reuse.
-	o.abort()
-	o.calls.Wait()
+	// Drain previously admitted operations before reusing the retained Conn.
+	// A fresh owner has nothing to abort or join.
+	if used {
+		o.abort()
+		o.calls.Wait()
+	}
 	o.mu.Lock()
 	if o.generation >= ^uint64(0)/4 {
 		o.mu.Unlock()
 		return nil, errors.New("native TCP generation exhausted")
 	}
+	o.stack.gate.Lock()
+	// The pump can hold this gate past the context deadline. Check admission
+	// here, before opening a generation or mutating the stack (including ARP).
+	if e := ctx.Err(); e != nil {
+		o.stack.gate.Unlock()
+		o.mu.Unlock()
+		return nil, e
+	}
 	o.generation++
 	o.mu.Unlock()
 	local := uint16(49152 + o.stack.Stack.Prand32()%16384)
-	o.stack.gate.Lock()
 	e := o.stack.Stack.DialTCP(&o.conn, local, remote)
 	o.stack.gate.Unlock()
 	if e != nil {
@@ -118,12 +127,19 @@ func (o *PublicOwner) DialAddr(ctx context.Context, remote netip.AddrPort) (net.
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+	localAddr := netip.AddrPortFrom(netip.AddrFrom4(o.stack.Stack.Addr4()), local)
 	o.mu.Lock()
+	// An established socket is still owned here, not by the caller.
+	if e := ctx.Err(); e != nil {
+		o.mu.Unlock()
+		o.abort()
+		return nil, e
+	}
 	o.active = true
 	o.closing = false
 	o.writeDeadline = time.Time{}
 	o.mu.Unlock()
-	return &publicConn{owner: o, generation: o.generation, local: net.TCPAddrFromAddrPort(netip.AddrPortFrom(netip.AddrFrom4(o.stack.Stack.Addr4()), local)), remote: net.TCPAddrFromAddrPort(remote)}, nil
+	return &publicConn{owner: o, generation: o.generation, local: net.TCPAddrFromAddrPort(localAddr), remote: net.TCPAddrFromAddrPort(remote)}, nil
 }
 
 func (o *PublicOwner) abort() { o.stack.gate.Lock(); o.conn.Abort(); o.stack.gate.Unlock() }

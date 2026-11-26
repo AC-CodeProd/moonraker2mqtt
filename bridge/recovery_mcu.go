@@ -9,6 +9,10 @@ import (
 )
 
 func (a *App) mqttConnect(ctx context.Context) error {
+	// Keep the established transport available until Run has joined Moonraker.
+	if c, ok := a.mqttClient.(interface{ ConnectStartupContext(context.Context) error }); ok {
+		return c.ConnectStartupContext(ctx)
+	}
 	if c, ok := a.mqttClient.(interface{ ConnectContext(context.Context) error }); ok {
 		return c.ConnectContext(ctx)
 	}

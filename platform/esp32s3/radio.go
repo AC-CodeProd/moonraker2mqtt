@@ -32,6 +32,7 @@ type radioLink struct {
 	device             *espradio.NetDev
 	goStack            xnet.StackGo
 	publicTCP          nativetcp.PublicStack
+	mqttDNS            *network.MQTTDNS
 	stopPump, pumpDone chan struct{}
 	notify             func(nl.Event)
 }
@@ -180,8 +181,9 @@ func (n *radioLink) openStack(nd *espradio.NetDev, cfg espradio.StackConfig) err
 }
 func (d *radioDriver) DHCP() error {
 	println("RADIO: DHCP begin")
-	_, err := d.stack.SetupWithDHCP(espradio.DHCPConfig{})
+	results, err := d.stack.SetupWithDHCP(espradio.DHCPConfig{})
 	if err == nil {
+		d.mqttDNS = network.NewMQTTDNS(d.stack.LnetoStack(), results.DNSServers)
 		println("RADIO: DHCP complete")
 	}
 	return err
@@ -199,6 +201,7 @@ func (d *radioDriver) DropStack() error {
 		d.device = nil
 		d.stopPump, d.pumpDone = nil, nil
 		d.stack = nil
+		d.mqttDNS = nil
 		d.StackBerkeley = nil
 		d.goStack = xnet.StackGo{}
 		return nil

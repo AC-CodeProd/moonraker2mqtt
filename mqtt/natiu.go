@@ -63,6 +63,7 @@ type NatiuClient struct {
 	subacks        chan subscriptionAck
 	packetID       uint16
 	dial           func(string, string) (net.Conn, error)
+	startupDial    func(context.Context, string, string) (net.Conn, error)
 	connectStage   uint8 // Owned by ops, diagnostics only.
 	lifecycle      mqttLifecycle
 }
@@ -263,6 +264,16 @@ func (c *NatiuClient) connectResult(result error) error {
 
 func (c *NatiuClient) Connect() error { return c.ConnectContext(context.Background()) }
 func (c *NatiuClient) ConnectContext(ctx context.Context) error {
+	return c.connectContext(ctx, false)
+}
+
+// ConnectStartupContext uses ctx through the handshake; after success the
+// caller owns shutdown via Disconnect, including any final publications.
+func (c *NatiuClient) ConnectStartupContext(ctx context.Context) error {
+	return c.connectContext(ctx, true)
+}
+
+func (c *NatiuClient) connectContext(ctx context.Context, startupOnly bool) error {
 	c.lifecycle.serial.Lock()
 	defer c.lifecycle.serial.Unlock()
 	c.ops.Lock()
@@ -298,6 +309,9 @@ func (c *NatiuClient) ConnectContext(ctx context.Context) error {
 	}
 	l.generation++
 	g := &mqttGeneration{ctx: ctx, stop: make(chan struct{}), rxDone: make(chan struct{}), dispatchDone: make(chan struct{}), cancelDone: make(chan struct{}), dialDone: make(chan struct{}), raw: make(chan *packetConn, 1)}
+	if startupOnly {
+		g.startupComplete = make(chan struct{})
+	}
 	l.active = g
 	l.cancelStart <- g
 	c.connectStage = 1
@@ -305,10 +319,26 @@ func (c *NatiuClient) ConnectContext(ctx context.Context) error {
 	defer cancel()
 	var raw net.Conn
 	var err error
-	if l.native != nil {
-		raw, err = l.native.DialContext(dialCtx, "tcp", net.JoinHostPort(c.cfg.Host, strconv.Itoa(c.cfg.Port)))
-	} else {
-		raw, err = c.dial("tcp", net.JoinHostPort(c.cfg.Host, strconv.Itoa(c.cfg.Port)))
+	address := net.JoinHostPort(c.cfg.Host, strconv.Itoa(c.cfg.Port))
+	switch {
+	case startupOnly && l.native != nil:
+		if starter, ok := l.native.(interface {
+			DialStartupContext(context.Context, string, string) (net.Conn, error)
+		}); ok {
+			raw, err = starter.DialStartupContext(dialCtx, "tcp", address)
+		} else {
+			err = errors.New("cancelable native MQTT startup dial unavailable")
+		}
+	case l.native != nil:
+		raw, err = l.native.DialContext(dialCtx, "tcp", address)
+	case startupOnly:
+		dial := c.startupDial
+		if dial == nil {
+			dial = (&net.Dialer{}).DialContext
+		}
+		raw, err = dial(dialCtx, "tcp", address)
+	default:
+		raw, err = c.dial("tcp", address)
 	}
 	if err != nil {
 		close(g.dialDone)
@@ -370,6 +400,14 @@ func (c *NatiuClient) ConnectContext(ctx context.Context) error {
 	}
 	if err = wire.SetDeadline(time.Time{}); err != nil {
 		return c.failedConnect(g, err)
+	}
+	if startupOnly {
+		close(g.startupComplete)
+		<-g.cancelDone
+		// If cancellation won the handshake handoff, do not expose its socket.
+		if ctx.Err() != nil {
+			return c.failedConnect(g, ctx.Err())
+		}
 	}
 	c.mu.Lock()
 	c.client = client

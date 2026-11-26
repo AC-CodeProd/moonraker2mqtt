@@ -32,6 +32,7 @@ type mqttGeneration struct {
 	wire                                             *packetConn
 	client                                           *native.Client
 	stop, rxDone, dispatchDone, cancelDone, dialDone chan struct{}
+	startupComplete                                  chan struct{} // nil for a session-scoped context
 	raw                                              chan *packetConn
 	once                                             sync.Once
 	running                                          bool
@@ -86,6 +87,9 @@ func (c *NatiuClient) mqttCancellationWorker() {
 	defer close(c.lifecycle.cancelExit)
 	for g := range c.lifecycle.cancelStart {
 		select {
+		case <-g.startupComplete:
+			close(g.cancelDone)
+			continue
 		case <-g.stop:
 		case <-g.ctx.Done():
 			g.stopNow()
