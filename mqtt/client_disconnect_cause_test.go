@@ -105,8 +105,8 @@ func TestDisconnectWriteCause(t *testing.T) {
 func testDisconnectWriteCause(t *testing.T, mode string) {
 	const budget = 10 * time.Second
 	a, b := net.Pipe()
-	defer a.Close()
-	defer b.Close()
+	defer func() { _ = a.Close() }()
+	defer func() { _ = b.Close() }()
 	p := &disconnectProbeConn{Conn: a, entered: make(chan time.Time, 1), written: make(chan disconnectWriteObservation, 1)}
 	for i := range p.closeEnter {
 		p.closeEnter[i], p.closeReturn[i] = make(chan time.Time, 1), make(chan time.Time, 1)

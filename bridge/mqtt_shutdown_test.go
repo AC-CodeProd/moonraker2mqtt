@@ -169,7 +169,8 @@ func runShutdownCase(t *testing.T, l net.Listener, cfg *config.Config, s *fakeMo
 			interrupt()
 		default:
 		}
-		shutdownAwait(t, done, "App.Run cleanup")
+		// The test checks App.Run's result; cleanup only waits for its exit.
+		_ = shutdownAwait(t, done, "App.Run cleanup")
 		if peer != nil {
 			pipelineClose(t, peer)
 		}
