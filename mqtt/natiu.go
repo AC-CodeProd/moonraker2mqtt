@@ -88,6 +88,9 @@ type packetConn struct {
 	subPending      bool
 	subID           uint16
 
+	disconnectWrite    bool  // mu: capture only the final control Write
+	disconnectWriteErr error // stopMu: one final Disconnect per wire; never read by Subscribe
+
 	txPrefix [7]byte // fixed header + topic length; owned by mu
 	// Receive state is owned only by the decoder goroutine. During CONNECT
 	// receive is false, preserving the connection's handshake deadline.
@@ -226,6 +229,17 @@ func (c *packetConn) Write(p []byte) (int, error) {
 		return 0, seterr
 	}
 	n, err := c.Conn.Write(p)
+	if err != nil && c.disconnectWrite {
+		// Observe at the adapter, under stopMu, before natiu's Close (which
+		// can block). A failure observed exactly at the cutoff is too late.
+		c.stopMu.Lock()
+		if !time.Now().Before(c.controlDeadline) {
+			c.disconnectWriteErr = errDisconnectWriteTimeout
+		} else if !c.closed {
+			c.disconnectWriteErr = err
+		}
+		c.stopMu.Unlock()
+	}
 	if TransportDiagnostics == "true" && err != nil {
 		c.observeWrite(1, len(p), n, time.Until(deadline).Nanoseconds(), err, false)
 	}

@@ -4,6 +4,7 @@ package mqtt
 
 import (
 	"errors"
+	"io"
 	"net"
 	"time"
 
@@ -24,6 +25,14 @@ type clientControl struct {
 	id       uint16
 	shutdown bool
 	deadline time.Time
+}
+
+var errDisconnectWriteTimeout = errors.New("MQTT control timeout")
+
+func (wire *packetConn) disconnectWriteResult() error {
+	wire.stopMu.Lock()
+	defer wire.stopMu.Unlock()
+	return wire.disconnectWriteErr
 }
 
 func (c *NatiuClient) publishClientStatus(client *native.Client) {
@@ -83,7 +92,16 @@ func (c *NatiuClient) requestControl(wire *packetConn, cmd clientControl, timer 
 		c.drainControls()
 		return errors.New("MQTT disconnected during control")
 	case <-timer.C:
+		var writeErr error
+		if cmd.shutdown {
+			// Snapshot before closing: a Write woken by this abort cannot win.
+			writeErr = wire.disconnectWriteResult()
+		}
 		c.abortControl(wire)
+		// Keep natiu's graceful Disconnect treatment of EOF and net.ErrClosed.
+		if writeErr != nil && !errors.Is(writeErr, io.EOF) && !errors.Is(writeErr, net.ErrClosed) {
+			return writeErr
+		}
 		return errors.New("MQTT control timeout")
 	}
 }
@@ -139,6 +157,7 @@ func (c *NatiuClient) runControl(client *native.Client, wire *packetConn) {
 		fatal = true
 		wire.mu.Lock()
 		wire.controlDeadline = cmd.deadline
+		wire.disconnectWrite = cmd.shutdown
 		wire.mu.Unlock()
 		if cmd.shutdown {
 			c.mu.Lock()
@@ -165,11 +184,17 @@ func (c *NatiuClient) runControl(client *native.Client, wire *packetConn) {
 		}
 		wire.mu.Lock()
 		wire.controlDeadline = time.Time{}
+		wire.disconnectWrite = false
 		wire.mu.Unlock()
 	}
 	if err != nil && fatal {
 		_ = wire.closeCause(9)
 	}
 	c.publishClientStatus(client)
+	// When Write observes failure at/after the deadline, even a ready reply
+	// carries the timeout; the select above need not prioritize either case.
+	if cmd.shutdown && wire.disconnectWriteResult() == errDisconnectWriteTimeout {
+		err = errDisconnectWriteTimeout
+	}
 	c.controlReplies <- err
 }
