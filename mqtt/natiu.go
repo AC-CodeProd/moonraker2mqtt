@@ -19,6 +19,7 @@ import (
 
 	native "github.com/soypat/natiu-mqtt"
 	"moonraker2mqtt/config"
+	"moonraker2mqtt/internal/shutdown"
 	"moonraker2mqtt/logger"
 )
 
@@ -79,6 +80,9 @@ type packetConn struct {
 	idleRead        bool               // stopMu: only the first physical header read
 	controlErr      error              // stopMu: failed wake revokes queued command
 	controlDeadline time.Time          // mu: cap native control writes
+	deadlineMu      sync.Mutex         // never held over a Write
+	writeDeadline   time.Time
+	shutdownCap     time.Time
 	interrupt       func() error
 	subRequests     uint8 // protected by stopMu
 	subPending      bool
@@ -214,7 +218,7 @@ func (c *packetConn) Write(p []byte) (int, error) {
 	if !c.controlDeadline.IsZero() && c.controlDeadline.Before(deadline) {
 		deadline = c.controlDeadline
 	}
-	seterr := c.Conn.SetWriteDeadline(deadline)
+	seterr := c.setWriteDeadline(deadline)
 	if TransportDiagnostics == "true" && seterr != nil {
 		c.observeWrite(1, len(p), 0, time.Until(deadline).Nanoseconds(), seterr, true)
 	}
@@ -311,6 +315,11 @@ func (c *NatiuClient) connectContext(ctx context.Context, startupOnly bool) erro
 	g := &mqttGeneration{ctx: ctx, stop: make(chan struct{}), rxDone: make(chan struct{}), dispatchDone: make(chan struct{}), cancelDone: make(chan struct{}), dialDone: make(chan struct{}), raw: make(chan *packetConn, 1)}
 	if startupOnly {
 		g.startupComplete = make(chan struct{})
+		g.shutdown = shutdown.FromContext(ctx)
+		if g.shutdown != nil {
+			g.budgetStop = make(chan struct{})
+			g.budgetDone = make(chan struct{})
+		}
 	}
 	l.active = g
 	l.cancelStart <- g

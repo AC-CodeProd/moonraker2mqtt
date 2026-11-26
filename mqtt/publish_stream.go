@@ -30,7 +30,7 @@ func (c *packetConn) writePublish(topic []byte, payload []byte, retain bool) err
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	deadline := time.Now().Add(10 * time.Second)
-	if err = c.Conn.SetWriteDeadline(deadline); err != nil {
+	if err = c.setWriteDeadline(deadline); err != nil {
 		if TransportDiagnostics == "true" {
 			c.observeWrite(2, 0, 0, time.Until(deadline).Nanoseconds(), err, true)
 		}

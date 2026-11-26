@@ -7,6 +7,8 @@ import (
 	native "github.com/soypat/natiu-mqtt"
 	"net"
 	"sync"
+
+	"moonraker2mqtt/internal/shutdown"
 )
 
 // mqttLifecycle is retained by the client, never by a per-attempt Config or a
@@ -33,6 +35,8 @@ type mqttGeneration struct {
 	client                                           *native.Client
 	stop, rxDone, dispatchDone, cancelDone, dialDone chan struct{}
 	startupComplete                                  chan struct{} // nil for a session-scoped context
+	shutdown                                         *shutdown.Budget
+	budgetStop, budgetDone                           chan struct{} // retire joins the post-startup deadline watcher
 	raw                                              chan *packetConn
 	once                                             sync.Once
 	running                                          bool
@@ -86,24 +90,40 @@ func (c *NatiuClient) mqttDispatchWorker() {
 func (c *NatiuClient) mqttCancellationWorker() {
 	defer close(c.lifecycle.cancelExit)
 	for g := range c.lifecycle.cancelStart {
-		select {
-		case <-g.startupComplete:
-			close(g.cancelDone)
-			continue
-		case <-g.stop:
-		case <-g.ctx.Done():
-			g.stopNow()
-		}
-		// Raw publication follows dial. If stop precedes publication, the caller
-		// still owns the handshake and closes it before closing the done barrier.
-		<-g.dialDone
-		select {
-		case wire := <-g.raw:
-			_ = wire.closeCause(8)
-		default:
-		}
-		close(g.cancelDone)
+		c.watchCancellation(g)
 	}
+}
+
+func (c *NatiuClient) watchCancellation(g *mqttGeneration) {
+	if g.budgetDone != nil {
+		defer close(g.budgetDone)
+	}
+	select {
+	case <-g.startupComplete:
+		close(g.cancelDone)
+		if g.shutdown != nil {
+			select {
+			case <-g.shutdown.Ready():
+				if err := g.wire.limitWrites(g.shutdown.Deadline()); err != nil {
+					c.log.Debug("Could not advance MQTT shutdown write deadline: %v", err)
+				}
+			case <-g.budgetStop:
+			}
+		}
+		return
+	case <-g.stop:
+	case <-g.ctx.Done():
+		g.stopNow()
+	}
+	// Raw publication follows dial. If stop precedes publication, the caller
+	// still owns the handshake and closes it before closing the done barrier.
+	<-g.dialDone
+	select {
+	case wire := <-g.raw:
+		_ = wire.closeCause(8)
+	default:
+	}
+	close(g.cancelDone)
 }
 func (c *NatiuClient) failedConnect(g *mqttGeneration, err error) error {
 	if e := c.retireMQTT(); e != nil {
@@ -137,6 +157,15 @@ func (c *NatiuClient) retireMQTT() error {
 	c.ops.Unlock()
 	defer c.ops.Lock()
 	<-g.cancelDone
+	if g.budgetDone != nil {
+		// Under serial, a failed native Retire may revisit this generation.
+		select {
+		case <-g.budgetStop:
+		default:
+			close(g.budgetStop)
+		}
+		<-g.budgetDone
+	}
 	if g.running {
 		<-g.rxDone
 		<-g.dispatchDone

@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"moonraker2mqtt/internal/shutdown"
 )
 
 var (
@@ -130,10 +132,28 @@ func Backoff(failures int) time.Duration {
 func Session(parent context.Context, healthy func() bool, run func(context.Context) error, poll, grace time.Duration) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
+	ctx, budget := shutdown.WithBudget(ctx)
 	done := make(chan error, 1)
 	go func() { done <- run(ctx) }()
 	ticker := time.NewTicker(poll)
 	defer ticker.Stop()
+	stop := func(reason error, detectedLoss bool) error {
+		expiry := time.Now().Add(grace)
+		if detectedLoss {
+			// Reserve time for worker joins after waking a write on a lost link.
+			// Parent cancellation alone must not cap final writes on a healthy link.
+			budget.Start(expiry.Add(-min(time.Second, grace/2)))
+		}
+		cancel()
+		timer := time.NewTimer(time.Until(expiry))
+		defer timer.Stop()
+		select {
+		case <-done:
+			return reason
+		case <-timer.C:
+			return ErrShutdown
+		}
+	}
 	for {
 		select {
 		case err := <-done:
@@ -142,22 +162,10 @@ func Session(parent context.Context, healthy func() bool, run func(context.Conte
 			}
 			return err
 		case <-parent.Done():
-			cancel()
-			select {
-			case <-done:
-				return parent.Err()
-			case <-time.After(grace):
-				return ErrShutdown
-			}
+			return stop(parent.Err(), false)
 		case <-ticker.C:
 			if !healthy() {
-				cancel()
-				select {
-				case <-done:
-					return ErrDown
-				case <-time.After(grace):
-					return ErrShutdown
-				}
+				return stop(ErrDown, true)
 			}
 		}
 	}
