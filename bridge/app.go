@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"moonraker2mqtt/config"
 	"moonraker2mqtt/internal/diagjson"
@@ -97,12 +98,15 @@ func (a *App) Run(ctx context.Context) error {
 	a.logger.Info("Version: %s, Git Commit: %s, Build Date: %s", version.Version, version.GitCommit, version.BuildDate)
 
 	if err := a.connectMQTT(ctx); err != nil {
+		startupErr := fmt.Errorf("failed to connect to MQTT broker: %w", err)
 		// MCU startup retries share this caller context; failed attempts still
 		// own the durable workers and must be joined before returning.
 		if endSessionOnDisconnect {
-			_ = a.mqttClient.Disconnect()
+			if cleanupErr := a.mqttClient.Disconnect(); cleanupErr != nil {
+				return errors.Join(startupErr, fmt.Errorf("failed to clean up MQTT startup: %w", cleanupErr))
+			}
 		}
-		return fmt.Errorf("failed to connect to MQTT broker: %w", err)
+		return startupErr
 	}
 	defer func() {
 		if err := a.mqttClient.Disconnect(); err != nil {

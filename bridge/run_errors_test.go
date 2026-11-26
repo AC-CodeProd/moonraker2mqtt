@@ -61,6 +61,63 @@ func (m runCleanupMoon) Disconnect() error {
 	return m.closeErr
 }
 
+type runCleanupMQTT struct {
+	startupMQTT
+	closeErr error
+}
+
+func (m runCleanupMQTT) Disconnect() error {
+	if err := m.sessionMQTT.Disconnect(); err != nil {
+		return err
+	}
+	return m.closeErr
+}
+
+func TestRunMQTTStartupCleanupError(t *testing.T) {
+	connectErr := errors.New("offline MQTT connect failure")
+	for _, tc := range []struct {
+		name     string
+		closeErr error
+	}{
+		{name: "clean"},
+		{name: "cleanup failure", closeErr: errors.New("offline MQTT cleanup failure")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			cancel()
+			p := &sessionProbe{}
+			broker := runCleanupMQTT{
+				startupMQTT: startupMQTT{sessionMQTT: sessionMQTT{p}, connectErr: connectErr},
+				closeErr:    tc.closeErr,
+			}
+			app := New(config.DefaultConfig(), broker, &runErrorLog{})
+			app.moonrakerClient = sessionMoonraker{p}
+			err := app.Run(ctx)
+			primary := connectErr
+			var cleanup []string
+			if testMCUSessionPolicy {
+				primary = context.Canceled
+				cleanup = []string{"mqtt"}
+			}
+			if !errors.Is(err, primary) || app.DiagnosticStage() != 1 {
+				t.Fatalf("startup returned %v at stage %d; want cause %v at stage 1", err, app.DiagnosticStage(), primary)
+			}
+			if !reflect.DeepEqual(p.cleanup, cleanup) || p.moonConnects != 0 {
+				t.Fatalf("startup cleanup = %v, want %v; Moonraker connects = %d", p.cleanup, cleanup, p.moonConnects)
+			}
+			want := "failed to connect to MQTT broker: " + primary.Error()
+			if testMCUSessionPolicy && tc.closeErr != nil {
+				if !errors.Is(err, tc.closeErr) {
+					t.Fatalf("cleanup cause lost: %v; want %v", err, tc.closeErr)
+				}
+			} else if err.Error() != want {
+				t.Fatalf("startup error = %q, want %q", err, want)
+			}
+		})
+	}
+}
+
 func TestRunMoonrakerCleanupErrorLogging(t *testing.T) {
 	for _, startupFailure := range []bool{false, true} {
 		for _, cleanupFailure := range []bool{false, true} {
