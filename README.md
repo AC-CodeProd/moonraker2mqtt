@@ -412,7 +412,7 @@ GOOS=darwin GOARCH=arm64 go build -o moonraker2mqtt-darwin-arm64 ./cmd/moonraker
 
 - Waveshare ESP32-S3-Zero (ESP32-S3FH4R2), a USB-C data cable and a trusted 2.4 GHz Wi-Fi network.
 - Moonraker and a private MQTT broker reachable from the board; use their network addresses, not `localhost`.
-- Go 1.24.4+, Make and Python 3; Docker able to run the pinned Linux/arm64 TinyGo 0.44.0 image and an existing module cache (offline build).
+- Go 1.24.4+, Make and Python 3; Docker able to run the pinned Linux/arm64 TinyGo 0.45.0 image and an existing module cache (offline build).
 - The firmware is built separately and is not included in the hosted GitHub release assets.
 
 ### Build and configuration
@@ -429,8 +429,8 @@ make test-firmware-adapter
 make firmware FIRMWARE_LDFLAGS="-X moonraker2mqtt/platform/esp32s3.SetupPassword=replace-with-unique-password"
 ```
 
-The build uses **stock TinyGo 0.44.0 / Go 1.27.3 / LLVM 22.1.4** from
-`tinygo/tinygo@sha256:7362ad526b5ed1b675cd7a101f295eb3e3d6d7aa32106a6a88fc49d7dc7f252f`
+The build uses **stock TinyGo 0.45.0 / Go 1.27.4 / LLVM 22.1.4** from
+`tinygo/tinygo@sha256:b1f394f58a77f2877c6085f39daf3205b978977b1e1c33ee7fbb80bbcb080d62`
 (ARM64). No Go/TinyGo library, runtime or compiler sources are replaced.
 Preload this exact image and populate the pinned module cache with `go mod download`;
 the firmware build never pulls an image or downloads dependencies. `go.mod`
@@ -441,7 +441,7 @@ copies. The radio remains pinned to
 
 `make firmware` mounts sources and modules read-only, disables networking, drops
 capabilities, and runs as the invoking user with fresh writable caches in a new
-private `FIRMWARE_OUTPUT` directory (default `build/stock-tinygo-0.44.0`). Choose a
+private `FIRMWARE_OUTPUT` directory (default `build/stock-tinygo-0.45.0`). Choose a
 new output directory for every build. It produces **`firmware.elf` and
 `firmware-raw.bin`, not an installation-ready image**. Exited build containers
 are removed automatically. The default `targets/esp32s3-settings.json` inherits

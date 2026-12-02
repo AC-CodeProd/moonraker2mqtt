@@ -1,7 +1,7 @@
 GO ?= go
-TINYGO_IMAGE := tinygo/tinygo@sha256:7362ad526b5ed1b675cd7a101f295eb3e3d6d7aa32106a6a88fc49d7dc7f252f
+TINYGO_IMAGE := tinygo/tinygo@sha256:b1f394f58a77f2877c6085f39daf3205b978977b1e1c33ee7fbb80bbcb080d62
 TINYGO_TARGET ?= targets/esp32s3-settings.json
-FIRMWARE_OUTPUT ?= $(CURDIR)/build/stock-tinygo-0.44.0
+FIRMWARE_OUTPUT ?= $(CURDIR)/build/stock-tinygo-0.45.0
 MODULE_CACHE ?= $(shell $(GO) env GOMODCACHE)
 FIRMWARE_LDFLAGS ?=
 export FIRMWARE_LDFLAGS

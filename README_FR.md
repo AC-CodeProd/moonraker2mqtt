@@ -411,7 +411,7 @@ GOOS=darwin GOARCH=arm64 go build -o moonraker2mqtt-darwin-arm64 ./cmd/moonraker
 
 - Waveshare ESP32-S3-Zero (ESP32-S3FH4R2), câble USB-C de données et réseau Wi-Fi 2,4 GHz de confiance.
 - Moonraker et un broker MQTT privé accessibles depuis la carte ; utiliser leurs adresses réseau, pas `localhost`.
-- Go 1.24.4+, Make et Python 3 ; Docker capable d’exécuter l’image Linux/arm64 TinyGo 0.44.0 figée et un cache de modules déjà disponible (compilation hors ligne).
+- Go 1.24.4+, Make et Python 3 ; Docker capable d’exécuter l’image Linux/arm64 TinyGo 0.45.0 figée et un cache de modules déjà disponible (compilation hors ligne).
 - Le firmware se compile séparément et n’est pas inclus dans les releases GitHub de l’application hôte.
 
 ### Compilation et configuration
@@ -429,9 +429,9 @@ make test-firmware-adapter
 make firmware FIRMWARE_LDFLAGS="-X moonraker2mqtt/platform/esp32s3.SetupPassword=remplacer-par-un-secret-unique"
 ```
 
-La compilation utilise **TinyGo 0.44.0 STANDARD / Go 1.27.3 / LLVM 22.1.4**,
+La compilation utilise **TinyGo 0.45.0 standard / Go 1.27.4 / LLVM 22.1.4**,
 image ARM64 exacte
-`tinygo/tinygo@sha256:7362ad526b5ed1b675cd7a101f295eb3e3d6d7aa32106a6a88fc49d7dc7f252f`.
+`tinygo/tinygo@sha256:b1f394f58a77f2877c6085f39daf3205b978977b1e1c33ee7fbb80bbcb080d62`.
 Aucune bibliothèque Go/TinyGo, aucun runtime ni compilateur n'est remplacé.
 Précharger cette image et le cache des modules épinglés (`go mod download`) :
 la compilation firmware ne télécharge ni image ni dépendance. `go.mod` sélectionne
@@ -441,7 +441,7 @@ radio conserve `tinygo.org/x/espradio v0.0.0-20260930175736-9a37b24578da`.
 
 `make firmware` monte sources et modules en lecture seule, coupe le réseau,
 retire les capacités et utilise l'UID courant avec des caches neufs dans un
-répertoire privé `FIRMWARE_OUTPUT` (`build/stock-tinygo-0.44.0` par défaut).
+répertoire privé `FIRMWARE_OUTPUT` (`build/stock-tinygo-0.45.0` par défaut).
 Choisir un nouveau répertoire à chaque compilation. Les sorties sont
 **`firmware.elf` et `firmware-raw.bin`, pas une image prête à installer**.
 Les conteneurs arrêtés sont supprimés automatiquement. La cible par défaut
