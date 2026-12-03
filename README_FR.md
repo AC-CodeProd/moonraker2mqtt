@@ -12,7 +12,7 @@ Un pont performant et robuste entre Moonraker (Klipper) et MQTT, écrit en Go. C
 - **Application hôte :** Linux, Windows et macOS ; comportement existant conservé.
 - **Firmware expérimental :** ESP32-S3 avec TinyGo, pour le Waveshare ESP32-S3-Zero. La compilation est vérifiée ; le fonctionnement sur carte reste à valider.
 
-Le portage ESP32-S3 est actuellement sur `feat/esp32s3-platform-structure`, sans fusion dans `main`. Sélectionner cette branche avant de suivre les commandes de compilation ci-dessous. Les instructions YAML, variables d’environnement, logs fichiers et systemd concernent uniquement l’application hôte. Voir [Firmware ESP32-S3](#firmware-esp32-s3-expérimental) pour la configuration embarquée et ses limites. Le [diagnostic mémoire et son correctif](docs/ESP32S3_MEMORY.md) détaillent la fragmentation observée et la qualification en lecture seule d’une heure, sans validation des coupures réseau forcées ni de la charge en impression.
+Le portage ESP32-S3 est actuellement sur `feat/esp32s3-platform-structure`, sans fusion dans `main`. Sélectionner cette branche avant de suivre les commandes de compilation ci-dessous. Les instructions YAML, variables d’environnement, logs fichiers et systemd concernent uniquement l’application hôte. Voir [Firmware ESP32-S3](#firmware-esp32-s3-expérimental) pour la configuration embarquée et ses limites.
 
 ## 🚀 Fonctionnalités
 
@@ -389,7 +389,7 @@ GOOS=darwin GOARCH=arm64 go build -o moonraker2mqtt-darwin-arm64 ./cmd/moonraker
 
 - Waveshare ESP32-S3-Zero (ESP32-S3FH4R2), câble USB-C de données et réseau Wi-Fi 2,4 GHz de confiance.
 - Moonraker et un broker MQTT privé accessibles depuis la carte ; utiliser leurs adresses réseau, pas `localhost`.
-- Go 1.24.4+ et Make ; Docker pour `make firmware`, ou TinyGo 0.42.0 installé localement pour `make firmware-local`.
+- Go 1.24.4+ et Make ; Docker avec l’image Linux/arm64 TinyGo 0.44.0 figée et un cache de modules déjà disponible (compilation hors ligne).
 - Le firmware se compile séparément et n’est pas inclus dans les releases GitHub de l’application hôte.
 
 ### Compilation et configuration
@@ -407,20 +407,34 @@ make test-firmware-adapter
 make firmware FIRMWARE_LDFLAGS="-X moonraker2mqtt/platform/esp32s3.SetupPassword=remplacer-par-un-secret-unique"
 ```
 
-TinyGo reste fixé à `tinygo/tinygo:0.42.0`. La cible personnalisée
-`targets/esp32s3-settings.json` hérite de `esp32s3-supermini` pour la console USB
-et réserve explicitement la mémoire interne de cette carte S3 rev0.2/XMC 4Mio.
-`firmware-local` génère les chemins adaptés à une installation locale TinyGo.
-Les deux règles respectent `TINYGO_TARGET`, par exemple
-`make firmware-local TINYGO_TARGET=/chemin/absolu/custom-settings.json`.
-Seule la cible de paramètres par défaut est adaptée en `build/local-target.json` ;
-une cible personnalisée explicite est transmise sans modification. Elle doit
-conserver le linker S3 en RAM interne, les vecteurs IRAM, la réservation RTC
-NOLOAD et les deux secteurs de paramètres. Les cibles génériques sans ces
-réservations ne sont **pas prises en charge**. Dans Docker, le chemin doit être
-accessible dans le conteneur (normalement sous `/src`). Le contrôle d’image et
-l’en-tête 4Mio restent actifs dans les deux règles.
-Ni PSRAM utilisable, second cœur, LED ni driver flash S3 générique ne sont supposés.
+La compilation utilise **TinyGo 0.44.0 STANDARD / Go 1.27.3 / LLVM 22.1.4**,
+image ARM64 exacte
+`tinygo/tinygo@sha256:7362ad526b5ed1b675cd7a101f295eb3e3d6d7aa32106a6a88fc49d7dc7f252f`.
+Aucune bibliothèque Go/TinyGo, aucun runtime ni compilateur n'est remplacé.
+Précharger cette image et le cache des modules épinglés (`go mod download`) :
+la compilation firmware ne télécharge ni image ni dépendance. `go.mod` sélectionne
+les modules officiels `github.com/soypat/lneto v0.3.2` et
+`github.com/soypat/natiu-mqtt v0.7.0`, sans replace ni copie vendue. Le pilote
+radio conserve `tinygo.org/x/espradio v0.0.0-20260930175736-9a37b24578da`.
+
+`make firmware` monte sources et modules en lecture seule, coupe le réseau,
+retire les capacités et utilise l'UID courant avec des caches neufs dans un
+répertoire privé `FIRMWARE_OUTPUT` (`build/stock-tinygo-0.44.0` par défaut).
+Choisir un nouveau répertoire à chaque compilation. Les sorties sont
+**`firmware.elf` et `firmware-raw.bin`, pas une image prête à installer**.
+Les conteneurs arrêtés sont supprimés automatiquement. La cible par défaut
+`targets/esp32s3-settings.json` hérite de `esp32s3-supermini` et conserve le
+linker applicatif, les secteurs réservés, la RTC NOLOAD et les vecteurs IRAM.
+Ni PSRAM utilisable, second cœur ni LED ne sont supposés.
+
+**Le formatage de l'image est un prérequis externe.** Le format RAM suivi de XIP
+nécessite un formateur revu qui fixe l'en-tête 4Mio puis recalcule le digest RAM
+à l'offset déduit de la table des segments, sans changer les octets XIP ajoutés.
+Ce formateur et les outils de qualification matérielle ne sont pas distribués
+dans ce dépôt. Ne pas appliquer une correction SHA aux 32 derniers octets,
+flasher la sortie brute ni présenter la construction d'installation comme
+adéquate avec le seul dépôt. Une validation de fichier ne prouve ni le boot ROM
+ni la persistance des paramètres sur carte.
 
 Sans paramètres enregistrés ni configuration `-X` valide, rejoindre
 `Moonraker-Setup` avec le mot de passe WPA2 unique de compilation, puis ouvrir
@@ -457,10 +471,55 @@ automatique.
 
 ### État de validation et limites
 
-Portail non configuré + pont complet : **1 297 447 octets de flash et 158 620
-octets de RAM statique**. Configuration avec commandes actives : **1 297 899
-octets de flash et 158 740 octets de RAM statique**. Hors allocations dynamiques
-et piles. Les deux parcours restent compilés même sans identifiants réseau.
+L'adaptation standard conserve les abonnements MQTT bornés, les payloads en
+flux, les buffers de réception WebSocket empruntés, le décodage typé de l'état
+Klippy avec repli en cas de collision, les workers réutilisables et la réservation
+TCP native. Les connexions passent par l'adaptateur applicatif
+`internal/nativetcp` utilisant uniquement `Conn.Configure`, `StackAsync.DialTCP`
+et `Conn.Abort` publics, sans extension privée du `net` TinyGo. Chaque protocole
+conserve TX4096/RX1024/file4 et un Conn natif. Le retrait ferme les admissions,
+joint la barrière de pompe réseau, interrompt puis draine les appels admis avant
+réouverture ; les jetons de génération refusent flux et setters périmés. Les
+enregistrements natifs invalidés restent bornés par les deux ports TCP puis sont
+compactés lors d'un enregistrement public, sans API privée de détachement.
+Le HTTP du portail conserve le `net` standard ; l'adresse locale configurée est
+exposée par l'adaptateur.
+
+La capacité des quatre handlers exacts est conservée. Un budget supplémentaire
+de **16 demandes SUBSCRIBE par client MQTT natif** permet quatre tours complets
+des quatre handlers. Succès, rejet et mauvais identifiant consomment un jeton.
+Avant la demande 17, fermeture du transport et erreur récupérable : le chemin
+normal de session, dans le même boot, joint les workers, crée un Client officiel
+neuf, reconnecte, réabonne et synchronise les publications, même si le broker
+était sain. Un SUBACK non sollicité, mal formé ou de mauvais ID termine la
+génération avant décodage du paquet suivant ; l'ajout natif précédant la
+validation applicative est inclus dans la borne. Ni réécriture des SUBACK ni
+client MQTT alternatif. La grâce de session existante de 10 secondes ne change
+pas. Cette borne précise d'historique/cycle de vie **ne garantit pas le pic
+mémoire ni l'absence d'OOM**. Les événements TMW4/TMC3 utilisent l'horloge
+applicative ; les anciens bindings natifs de diagnostic/ELF ne s'appliquent plus.
+
+**La publication JSON possède maintenant toujours le résultat de `json.Marshal`
+standard**, y compris sur MCU. La publication reste synchrone, mais réintroduit
+la copie JSON finale et son allocation. Plus de bail privé d'encodeur ni de hooks
+d'origine JSON/allocateur : ne pas attribuer à ce firmware les anciens gains
+ou profils de producteurs. Le volume d'allocations et la pression de
+fragmentation peuvent augmenter. Aucune nouvelle garantie de pic mémoire,
+marge de pile ou stabilité MCU n'est apportée.
+
+Un échec Wi-Fi au démarrage avec paramètres enregistrés demande toujours un
+reboot contrôlé après le délai post-erreur existant de 30 secondes. L'appel
+natif d'association lui-même n'est **ni annulable ni borné en durée**. La reprise
+MQTT/Moonraker et le retrait natif restent distincts de ce reboot Wi-Fi : aucun
+reboot MQTT de substitution ni worker de reprise abandonné. Comportement hôte
+inchangé.
+
+**Compiler sur MCU et qualifier physiquement sont deux étapes distinctes.**
+L'observation historique d'une heure utilisait un compilateur modifié : elle
+ne qualifie pas ce firmware standard. Les anciens chiffres flash/RAM statique
+ne sont pas des mesures stock actuelles. Ni installation, trafic imprimante/broker,
+écriture de paramètres ni essai physique ne sont autorisés ou impliqués par
+les tests hôte ou une compilation réussie.
 
 Deux secteurs de 4Kio sont réservés dans `[0x1fe000, 0x200000)`, volontairement
 sous la géométrie ROM par défaut de 2Mio sur la vraie flash de 4Mio. Le linker
@@ -472,11 +531,10 @@ callbacks ROM, sécurité, cœur1 en reset et absence de mappings PSRAM. Tous le
 accès flash sont définitivement bloqués pour ce démarrage avant la radio.
 Wrapper et vecteurs d’exception temporaires utilisent uniquement IRAM/ROM.
 
-Voir [sécurité, preuves et autorisation matériel](docs/ESP32S3_SETUP.md) avant
-flashage. Autorisation explicite requise pour installer le nouveau candidat et
-qualifier erase/program des secteurs de paramètres. Ni effacement complet ni
-changement d’eFuse. L’avertissement SHA ROM indépendant reste déclaré, sans
-prétendre le corriger ici.
+Avant tout flashage, obtenir une autorisation explicite pour l'image et l'action
+exactes. La qualification erase/program des paramètres exige aussi une
+autorisation distincte ; ni effacement complet ni changement d'eFuse. L'ancien
+avertissement SHA ROM indépendant n'est pas prétendu corrigé par cette adaptation.
 
 MQTT TCP et `ws://` sans TLS ; QoS0 ; 4 abonnements exacts, payload MQTT 4096
 octets, topics 256 octets, 4 commandes en file, 4 messages WebSocket en file,

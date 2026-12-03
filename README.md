@@ -391,7 +391,7 @@ GOOS=darwin GOARCH=arm64 go build -o moonraker2mqtt-darwin-arm64 ./cmd/moonraker
 
 - Waveshare ESP32-S3-Zero (ESP32-S3FH4R2), a USB-C data cable and a trusted 2.4 GHz Wi-Fi network.
 - Moonraker and a private MQTT broker reachable from the board; use their network addresses, not `localhost`.
-- Go 1.24.4+ and Make; Docker for `make firmware`, or local TinyGo 0.42.0 for `make firmware-local`.
+- Go 1.24.4+ and Make; Docker with the pinned Linux/arm64 TinyGo 0.44.0 image and an existing module cache (offline build).
 - The firmware is built separately and is not included in the hosted GitHub release assets.
 
 ### Build and configuration
@@ -408,19 +408,33 @@ make test-firmware-adapter
 make firmware FIRMWARE_LDFLAGS="-X moonraker2mqtt/platform/esp32s3.SetupPassword=replace-with-unique-password"
 ```
 
-TinyGo is pinned to `tinygo/tinygo:0.42.0`. The custom
-`targets/esp32s3-settings.json` inherits `esp32s3-supermini` for the USB console,
-with an explicit internal-RAM-only linker layout for this S3 rev0.2/XMC 4MiB
-board. `firmware-local` generates paths for a local TinyGo installation.
-Both build rules honor `TINYGO_TARGET`: for example,
-`make firmware-local TINYGO_TARGET=/absolute/path/custom-settings.json`.
-Only the default settings target is translated to `build/local-target.json`;
-an explicit custom target is passed through unchanged. Custom targets must keep
-the S3 internal-RAM linker/IRAM vectors, RTC NOLOAD reservation and both settings
-sectors intact; generic targets without those reservations are **not supported**.
-Docker target paths must exist inside the container (normally under `/src`).
-The image check/4MiB header remains enabled for both rules.
-No PSRAM, second CPU, LED or generic S3 flash support is assumed.
+The build uses **stock TinyGo 0.44.0 / Go 1.27.3 / LLVM 22.1.4** from
+`tinygo/tinygo@sha256:7362ad526b5ed1b675cd7a101f295eb3e3d6d7aa32106a6a88fc49d7dc7f252f`
+(ARM64). No Go/TinyGo library, runtime or compiler sources are replaced.
+Preload this exact image and populate the pinned module cache with `go mod download`;
+the firmware build never pulls an image or downloads dependencies. `go.mod`
+selects the official modules `github.com/soypat/lneto v0.3.2` and
+`github.com/soypat/natiu-mqtt v0.7.0`, without replace directives or vendored
+copies. The radio remains pinned to
+`tinygo.org/x/espradio v0.0.0-20260930175736-9a37b24578da`.
+
+`make firmware` mounts sources and modules read-only, disables networking, drops
+capabilities, and runs as the invoking user with fresh writable caches in a new
+private `FIRMWARE_OUTPUT` directory (default `build/stock-tinygo-0.44.0`). Choose a
+new output directory for every build. It produces **`firmware.elf` and
+`firmware-raw.bin`, not an installation-ready image**. Exited build containers
+are removed automatically. The default `targets/esp32s3-settings.json` inherits
+`esp32s3-supermini`, retaining the application linker, settings sectors, RTC
+NOLOAD reservation and IRAM vectors. No usable PSRAM, second core or board LED
+is assumed.
+
+**Image formatting is an external prerequisite.** The RAM-plus-appended-XIP
+format requires a reviewed formatter that sets the 4MiB image header and
+recomputes the RAM digest at the segment-table-derived offset, preserving every
+appended XIP byte. That formatter and hardware qualification tools are not
+shipped in this repository. Do not apply a generic last-32-byte SHA fix, flash
+the raw output, or claim a self-contained installation build. File validation
+alone does not qualify ROM boot or settings persistence on a board.
 
 Without saved settings or valid link-time fallback settings, join
 `Moonraker-Setup` using the build's unique WPA2 password, then explicitly open
@@ -453,11 +467,51 @@ interrupted repair may lose both old records; no automatic repair/retry occurs.
 
 ### Validation status and limits
 
-Unconfigured portal + full bridge: **1,297,447 bytes flash, 158,620 bytes static
-RAM**. Configured build with commands enabled: **1,297,899 bytes flash,
-158,740 bytes static RAM**. These exclude dynamic allocations and runtime
-stacks. Both paths remain linked, so an empty configuration no longer produces
-an artificially tiny build.
+The stock adaptation retains bounded MQTT subscriptions, streamed payloads,
+borrowed WebSocket receive buffers, typed Klippy-state decoding with collision
+fallback, reusable protocol workers and owned native TCP storage. Protocol
+connections use a first-party `internal/nativetcp` adapter over public lneto
+`Conn.Configure`, `StackAsync.DialTCP` and `Conn.Abort`, not private additions
+to TinyGo's `net`. Each protocol retains TX4096/RX1024/queue4 and one native
+Conn. Retirement revokes admission, joins the frame-pump gate, aborts and drains
+admitted calls before reopening; generation tokens reject stale streams and
+setters. Invalid upstream registrations are bounded by the two TCP port slots
+and compacted by public registration, not by a private detach API. Setup HTTP
+still uses stock `net`; the adapter reports the configured local address.
+
+The four exact-topic handlers are unchanged. An additional **16 SUBSCRIBE
+requests per native MQTT client** budget allows four complete four-handler
+rounds. Success, rejection and wrong-ID responses all consume a token. Before
+request 17, the transport is closed and a recoverable error forces the ordinary
+same-boot session path to join workers, create a fresh official Client, reconnect,
+resubscribe and synchronize publications, even if the broker was healthy.
+Unsolicited, malformed or wrong-ID SUBACK ends the receive generation before
+another packet is decoded: a native append before application validation is
+included in the bound. No SUBACK bytes are rewritten and no replacement MQTT
+client is implemented. The session's existing 10-second grace remains unchanged.
+This bounds a specific history/lifecycle resource, **not total heap or OOM risk**.
+Transport diagnostics use application-clock TMW4/TMC3 events, not native clock
+hooks; legacy native diagnostic/ELF bindings do not apply.
+
+**JSON publication now always owns a standard `json.Marshal` result**, including
+on the MCU. Publication remains synchronous, but the final owned JSON copy and
+its allocation are restored. Private encoder leases and JSON/allocation-origin
+hooks are absent; previous allocation savings and diagnostic producer bindings
+must not be attributed to this firmware. This can increase allocation churn
+and fragmentation pressure. No new MCU peak-heap, stack-margin or stability
+claim is made.
+
+Saved-settings Wi-Fi startup failure still requests a controlled reboot after
+the existing 30-second post-error backoff. The native association call itself
+is **not** made cancellable or time-bounded. MQTT/Moonraker reconnect and native
+retirement remain distinct from Wi-Fi reboot recovery; no reboot-only MQTT
+policy or abandoned recovery worker is substituted. Hosted behavior is unchanged.
+
+**The stock MCU build and hardware qualification are separate gates.** Historical
+one-hour observations used a modified toolchain and do not qualify this stock
+firmware. Previous flash/static-RAM measurements are not current stock results.
+No new installation, printer/broker traffic, settings write or physical test is
+authorized or implied by host tests or successful compilation.
 
 The two 4KiB settings sectors are `[0x1fe000, 0x200000)`, intentionally inside
 the ROM's default 2MiB geometry on the actual 4MiB chip. The linker rejects image
@@ -468,10 +522,10 @@ checks chip/revision, legacy callback defaults, security state, core1 reset and
 absence of PSRAM mappings; all flash access is sealed before starting radio.
 Its cache-off wrapper and temporary exception vectors are IRAM/ROM-only.
 
-See [setup safety, evidence and hardware gate](docs/ESP32S3_SETUP.md) before
-flashing. New firmware flashing and settings erase/program tests require
-explicit authorization; no full-chip erase or eFuse change is provided. The
-existing independent ROM SHA warning remains disclosed, not fixed by this work.
+Before flashing, obtain explicit authorization for the exact image and operation.
+Settings erase/program qualification also requires separate authorization; no
+full-chip erase or eFuse change is provided. The previously observed independent
+ROM SHA warning is not claimed fixed by this stock adaptation.
 
 Plain TCP MQTT and `ws://` only; QoS0; at most 4 exact-topic subscriptions,
 4096-byte MQTT payloads, 256-byte topics, 4 queued incoming commands, 4 queued
