@@ -236,6 +236,7 @@ func (n *radioLink) NetConnectAP(p link.APConnectParams) error {
 	}); err != nil {
 		return errors.New("setup AP stack failed")
 	}
+	network.ConfigurePortalLink(n.stack.LnetoStack())
 	if p.EnableDHCPServer {
 		if err := n.stack.SetupWithDHCPServer(netip.PrefixFrom(addr, 24)); err != nil {
 			return errors.New("setup DHCP server failed")
