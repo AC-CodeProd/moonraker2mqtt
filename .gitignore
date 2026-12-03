@@ -43,6 +43,7 @@ tmp
 !/targets/esp32s3-settings.ld
 !/targets/esp32s3-settings.json
 !/targets/settings-vectors.S
+!/targets/format-esp32s3.py
 !/websocket/wire/lowmem/LICENSE
 # Keep private documentation/tools and local dependency copies out of Git.
 /docs/

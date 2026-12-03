@@ -6,7 +6,7 @@ MODULE_CACHE ?= $(shell $(GO) env GOMODCACHE)
 FIRMWARE_LDFLAGS ?=
 export FIRMWARE_LDFLAGS
 
-.PHONY: build test vet firmware test-firmware-adapter
+.PHONY: build test vet firmware firmware-image test-firmware-adapter
 build:
 	mkdir -p build
 	CGO_ENABLED=0 $(GO) build -o build/moonraker2mqtt ./cmd/moonraker2mqtt
@@ -16,6 +16,8 @@ vet:
 	$(GO) vet ./...
 test-firmware-adapter:
 	$(GO) test -tags='natiu lowmem native_storage_fixture' ./mqtt ./websocket ./websocket/wire/lowmem ./bridge ./moonraker ./nativetcp ./platform/esp32s3/network
+firmware-image:
+	@printf '%s\n' '$(TINYGO_IMAGE)'
 # Stock compiler only. Outputs are NOT an installation/ROM-boot qualification.
 # In particular firmware-raw.bin still needs independently reviewed image-header
 # formatting (RAM digest + appended XIP); see both READMEs before any installation.

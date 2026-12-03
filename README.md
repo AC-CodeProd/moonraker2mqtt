@@ -412,21 +412,46 @@ GOOS=darwin GOARCH=arm64 go build -o moonraker2mqtt-darwin-arm64 ./cmd/moonraker
 
 - Waveshare ESP32-S3-Zero (ESP32-S3FH4R2), a USB-C data cable and a trusted 2.4 GHz Wi-Fi network.
 - Moonraker and a private MQTT broker reachable from the board; use their network addresses, not `localhost`.
-- Go 1.24.4+, Make and Python 3; Docker able to run the pinned Linux/arm64 TinyGo 0.45.0 image and an existing module cache (offline build).
-- The firmware is built separately and is not included in the hosted GitHub release assets.
+- Python 3 with Espressif `esptool` v5 to flash the release image. Go and Docker are only needed if you build from source.
 
-### Build and configuration
+### Install from a GitHub release
+
+Download `firmware-<version>-esp32-s3.bin` and `checksums.txt` from the same
+GitHub release. The image contains no per-user configuration. Replace
+`<version>` and the serial port below with the downloaded version and your port.
+
+```sh
+firmware='firmware-<version>-esp32-s3.bin'
+port='/dev/ttyACM0'
+awk -v file="$firmware" '$2 == file { print; found++ } END { if (found != 1) exit 1 }' checksums.txt > firmware.sha256 &&
+  sha256sum -c firmware.sha256 &&
+  python3 -m esptool --chip esp32s3 --port "$port" --baud 115200 --no-stub \
+    --before usb-reset --after no-reset write-flash --flash-mode keep \
+    --flash-freq keep --flash-size keep --no-compress 0x0 "$firmware"
+```
+
+On macOS, use `shasum -a 256 -c firmware.sha256` in place of `sha256sum -c`.
+After a successful write, unplug and reconnect the board to boot normally.
+When updating an existing installation, back up your settings first and do not
+erase the whole flash: the settings sectors are outside the firmware image.
+
+### Build from source
 
 The Linux/Windows/macOS configuration, flags, Paho adapter, logs, topics and
-commands are unchanged. The experimental S3 firmware now includes an offline
-French setup page and a two-slot settings store; **host tests and compilation
-pass, but the portal/save/reboot path in this stock build has not been qualified on-device**.
+commands are unchanged. The ESP32-S3 firmware includes an offline French setup
+page and a two-slot settings store. On the supported board with both settings
+sectors erased, the public image automatically opened the setup portal over
+WPA2, assigned an IP address via DHCP, and served the setup form. No settings
+were submitted in that test. Saving and verifying that settings persist across
+a reboot were tested separately in forced setup mode.
+
+Local builds require Go 1.24.4+, Make, Python 3 and Docker able to run the
+pinned Linux/arm64 build image.
 
 ```sh
 make test vet build
 make test-firmware-adapter
-# Example only: use a unique WPA2 setup password, not this shared example.
-make firmware FIRMWARE_LDFLAGS="-X moonraker2mqtt/platform/esp32s3.SetupPassword=replace-with-unique-password"
+make firmware
 ```
 
 The build uses **stock TinyGo 0.45.0 / Go 1.27.4 / LLVM 22.1.4** from
@@ -449,17 +474,32 @@ are removed automatically. The default `targets/esp32s3-settings.json` inherits
 NOLOAD reservation and IRAM vectors. No usable PSRAM, second core or board LED
 is assumed.
 
-**Image formatting is an external prerequisite.** The RAM-plus-appended-XIP
-format requires a reviewed formatter that sets the 4MiB image header and
-recomputes the RAM digest at the segment-table-derived offset, preserving every
-appended XIP byte. That formatter and hardware qualification tools are not
-shipped in this repository. Do not apply a generic last-32-byte SHA fix, flash
-the raw output, or claim a self-contained installation build. File validation
-alone does not qualify ROM boot or settings persistence on a board.
+The release workflow verifies the RAM and appended XIP sections against the
+ELF, sets the 4 MiB flash header, and updates the RAM digest. To format a local
+build, run the same packager:
+
+```sh
+build_dir='build/stock-tinygo-0.45.0'
+python3 targets/format-esp32s3.py --raw "$build_dir/firmware-raw.bin" \
+  --elf "$build_dir/firmware.elf" --output "$build_dir/firmware-esp32-s3.bin"
+```
+
+Never flash `firmware-raw.bin`. Hardware capture and qualification tools are
+not distributed in this repository.
+
+### First configuration
 
 Without saved settings or valid link-time fallback settings, join
-`Moonraker-Setup` using the build's unique WPA2 password, then explicitly open
-`http://192.168.4.1`. DHCP is enabled; automatic captive DNS is not implemented.
+`Moonraker-Setup` with the public initial WPA2 password `Bridge-3YMM6-J8AQV`,
+then open `http://192.168.4.1`. No USB serial interaction is needed for setup.
+Stay connected when prompted about missing Internet access and allow local
+network access if the browser asks for it. Use `http://`, not `https://`.
+Use the default password only in a trusted location: it is public and the portal
+uses HTTP. The form requires a personal portal password (12–63 printable ASCII
+characters, different from the default); it is saved with the settings on reboot
+and used the next time the portal starts. To change it, enter a new one when
+saving the form. It is never shown or prefilled. DHCP is enabled; automatic
+captive DNS is not implemented.
 The form covers Wi-Fi, Moonraker host/port/API key, MQTT host/port/authentication,
 client ID, topic prefix, polling and opt-in commands. It sends secrets only in a
 bounded JSON POST; there is no LAN administration server or secret readback.
@@ -468,8 +508,9 @@ bounded JSON POST; there is no LAN administration server or secret readback.
 writes while Wi-Fi runs. HTTP 202 means pending, not durable. The next boot
 prints `SETTINGS: durable record loaded` only after CRC validation/readback.
 Stored settings override the existing optional `-X` settings (`WiFiSSID`,
-`WiFiPassword`, `MoonrakerHost`, `MQTTHost`, etc.). A missing setup password
-fails closed instead of creating an open AP. `ForceSetup=true` can be supplied
+`WiFiPassword`, `MoonrakerHost`, `MQTTHost`, etc.). An optional `SetupPassword` build override can replace the public password on
+private images until a personal password is saved. The AP is never open.
+`ForceSetup=true` can be supplied
 at build time for explicit recovery without erasing existing records.
 **This flag is permanent, not one-shot:** saving still returns to the portal on
 every reboot. To resume the bridge, rebuild and reinstall with

@@ -411,22 +411,47 @@ GOOS=darwin GOARCH=arm64 go build -o moonraker2mqtt-darwin-arm64 ./cmd/moonraker
 
 - Waveshare ESP32-S3-Zero (ESP32-S3FH4R2), câble USB-C de données et réseau Wi-Fi 2,4 GHz de confiance.
 - Moonraker et un broker MQTT privé accessibles depuis la carte ; utiliser leurs adresses réseau, pas `localhost`.
-- Go 1.24.4+, Make et Python 3 ; Docker capable d’exécuter l’image Linux/arm64 TinyGo 0.45.0 figée et un cache de modules déjà disponible (compilation hors ligne).
-- Le firmware se compile séparément et n’est pas inclus dans les releases GitHub de l’application hôte.
+- Python 3 avec `esptool` v5 d’Espressif pour installer l’image. Go et Docker ne sont nécessaires que pour compiler depuis les sources.
 
-### Compilation et configuration
+### Installation depuis une release GitHub
+
+Télécharger `firmware-<version>-esp32-s3.bin` et `checksums.txt` depuis la même
+release GitHub. L’image ne contient aucun réglage utilisateur. Remplacer
+`<version>` et le port série ci-dessous par la version téléchargée et le port de la carte.
+
+```sh
+firmware='firmware-<version>-esp32-s3.bin'
+port='/dev/ttyACM0'
+awk -v file="$firmware" '$2 == file { print; found++ } END { if (found != 1) exit 1 }' checksums.txt > firmware.sha256 &&
+  sha256sum -c firmware.sha256 &&
+  python3 -m esptool --chip esp32s3 --port "$port" --baud 115200 --no-stub \
+    --before usb-reset --after no-reset write-flash --flash-mode keep \
+    --flash-freq keep --flash-size keep --no-compress 0x0 "$firmware"
+```
+
+Sous macOS, remplacer `sha256sum -c firmware.sha256` par `shasum -a 256 -c firmware.sha256`.
+Une fois l’écriture réussie, débrancher puis rebrancher la carte pour la démarrer.
+Pour une mise à jour, sauvegarder d’abord les réglages et ne pas effacer toute
+la flash : les secteurs de réglages sont en dehors de l’image du firmware.
+
+### Compilation depuis les sources
 
 L’application Linux/Windows/macOS garde sa configuration, ses flags, Paho,
 les logs, topics et commandes existants. Le firmware S3 ajoute une page de
-configuration française hors ligne et un stockage à deux slots. **Tests hôte
-et compilation validés ; parcours portail/sauvegarde/redémarrage de cette version
-standard non qualifié sur la carte.**
+configuration hors ligne en français et un stockage à deux emplacements. Sur
+la carte compatible, avec les deux secteurs de réglages effacés, l’image publique
+a ouvert automatiquement le portail WPA2, attribué une adresse IP par DHCP et
+affiché le formulaire. Aucun réglage n’a été soumis lors de ce test. La sauvegarde
+et la persistance des réglages après redémarrage ont été vérifiées séparément,
+en mode configuration forcée.
+
+La compilation locale nécessite Go 1.24.4+, Make, Python 3 et Docker capable
+d’exécuter l’image de compilation Linux/arm64 épinglée.
 
 ```sh
 make test vet build
 make test-firmware-adapter
-# Exemple uniquement : choisir un mot de passe WPA2 unique.
-make firmware FIRMWARE_LDFLAGS="-X moonraker2mqtt/platform/esp32s3.SetupPassword=remplacer-par-un-secret-unique"
+make firmware
 ```
 
 La compilation utilise **TinyGo 0.45.0 standard / Go 1.27.4 / LLVM 22.1.4**,
@@ -449,18 +474,33 @@ Les conteneurs arrêtés sont supprimés automatiquement. La cible par défaut
 linker applicatif, les secteurs réservés, la RTC NOLOAD et les vecteurs IRAM.
 Ni PSRAM utilisable, second cœur ni LED ne sont supposés.
 
-**Le formatage de l'image est un prérequis externe.** Le format RAM suivi de XIP
-nécessite un formateur revu qui fixe l'en-tête 4Mio puis recalcule le digest RAM
-à l'offset déduit de la table des segments, sans changer les octets XIP ajoutés.
-Ce formateur et les outils de qualification matérielle ne sont pas distribués
-dans ce dépôt. Ne pas appliquer une correction SHA aux 32 derniers octets,
-flasher la sortie brute ni présenter la construction d'installation comme
-adéquate avec le seul dépôt. Une validation de fichier ne prouve ni le boot ROM
-ni la persistance des paramètres sur carte.
+Le workflow de release compare les sections RAM et XIP ajoutées au fichier ELF,
+configure l’en-tête pour une flash de 4 Mio et recalcule le condensat de la
+partie RAM. Pour préparer une image locale, utiliser le même script :
+
+```sh
+build_dir='build/stock-tinygo-0.45.0'
+python3 targets/format-esp32s3.py --raw "$build_dir/firmware-raw.bin" \
+  --elf "$build_dir/firmware.elf" --output "$build_dir/firmware-esp32-s3.bin"
+```
+
+Ne jamais flasher `firmware-raw.bin`. Les outils de capture et de qualification
+matérielle ne sont pas distribués dans ce dépôt.
+
+### Première configuration
 
 Sans paramètres enregistrés ni configuration `-X` valide, rejoindre
-`Moonraker-Setup` avec le mot de passe WPA2 unique de compilation, puis ouvrir
-explicitement `http://192.168.4.1`. DHCP est actif ; pas de DNS captif automatique.
+`Moonraker-Setup` avec le mot de passe WPA2 initial public `Bridge-3YMM6-J8AQV`,
+puis ouvrir `http://192.168.4.1`. Aucun terminal série USB n’est nécessaire.
+Rester connecté si le téléphone signale l’absence d’Internet. Si le navigateur
+demande l’accès au réseau local, l’autoriser. Utiliser `http://`, pas `https://`.
+Faites la première configuration dans un endroit de confiance : le mot de passe
+initial est public et le portail utilise HTTP. Le formulaire exige un mot de
+passe personnel pour le portail (12 à 63 caractères ASCII imprimables, différent
+du mot de passe initial). Il est enregistré au redémarrage avec les réglages et
+utilisé à la prochaine ouverture du portail. Pour le changer, saisissez-en un
+nouveau dans le formulaire avant de sauvegarder. Il n’est jamais affiché ni
+prérempli. DHCP est actif ; pas de DNS captif automatique.
 Le formulaire couvre Wi-Fi, hôte/port/clé API Moonraker, hôte/port/authentification
 MQTT, identifiant client, préfixe des topics, polling et commandes optionnelles.
 Les secrets passent dans un POST JSON borné, jamais dans une URL. Aucun serveur
@@ -471,8 +511,9 @@ radio**, jamais écrire la flash pendant le Wi-Fi. HTTP 202 signifie « prépar�
 pas « durable ». Le démarrage suivant affiche `SETTINGS: durable record loaded`
 après vérification CRC et relecture. Les paramètres persistants remplacent les
 anciens paramètres `-X` optionnels (`WiFiSSID`, `MoonrakerHost`, `MQTTHost`, etc.).
-Sans mot de passe de portail, refus de démarrer un AP ouvert. Une recompilation
-avec `ForceSetup=true` permet de revenir explicitement au portail sans effacer
+Une image privée peut remplacer le mot de passe initial via l’option de
+compilation `SetupPassword`, tant qu’aucun mot de passe personnel n’est enregistré.
+Le point d’accès n’est jamais ouvert. Une recompilation avec `ForceSetup=true` permet de revenir explicitement au portail sans effacer
 les paramètres existants.
 **Ce flag est permanent, pas à usage unique :** après sauvegarde, chaque reboot
 revient encore au portail. Pour reprendre le pont, recompiler et réinstaller avec
