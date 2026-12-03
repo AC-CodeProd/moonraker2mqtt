@@ -10,7 +10,7 @@ A performant and robust bridge between Moonraker (Klipper) and MQTT, written in 
 ## Supported targets
 
 - **Hosted application:** Linux, Windows and macOS; existing runtime behavior is preserved.
-- **Experimental firmware:** ESP32-S3 with TinyGo, targeting the Waveshare ESP32-S3-Zero. Compilation is validated; on-device operation is not yet validated.
+- **Experimental firmware:** ESP32-S3 with TinyGo. The setup portal has been tested on the hardware listed below.
 
 The ESP32-S3 work is currently on `feat/esp32s3-platform-structure`, not merged into `main`. Select this branch before following the source build instructions below. YAML, environment variables, file logs and systemd instructions apply to the hosted application only. See [ESP32-S3 firmware](#esp32-s3-firmware-experimental) for embedded settings and limitations.
 
@@ -410,7 +410,8 @@ GOOS=darwin GOARCH=arm64 go build -o moonraker2mqtt-darwin-arm64 ./cmd/moonraker
 
 ### Requirements
 
-- Waveshare ESP32-S3-Zero (ESP32-S3FH4R2), a USB-C data cable and a trusted 2.4 GHz Wi-Fi network.
+- Waveshare ESP32-S3-Zero (ESP32-S3FH4R2) with ESP32-S3 chip revision **v0.2** and **4 MiB SPI flash**. The settings store requires JEDEC ID `0x464016` (`esptool flash-id`: `Manufacturer: 46`, `Device: 4016`). A board with a different chip revision or flash ID may display the portal but cannot save settings.
+- A USB-C data cable and a trusted 2.4 GHz Wi-Fi network.
 - Moonraker and a private MQTT broker reachable from the board; use their network addresses, not `localhost`.
 - Python 3 with Espressif `esptool` v5 to flash the release image. Go and Docker are only needed if you build from source.
 
@@ -497,8 +498,9 @@ network access if the browser asks for it. Use `http://`, not `https://`.
 Use the default password only in a trusted location: it is public and the portal
 uses HTTP. The form requires a personal portal password (12–63 printable ASCII
 characters, different from the default); it is saved with the settings on reboot
-and used the next time the portal starts. To change it, enter a new one when
-saving the form. It is never shown or prefilled. DHCP is enabled; automatic
+and used the next time the portal starts. To change it after setup, first
+reopen the portal as described below, then enter a new password in the form.
+It is never shown or prefilled. DHCP is enabled; automatic
 captive DNS is not implemented.
 The form covers Wi-Fi, Moonraker host/port/API key, MQTT host/port/authentication,
 client ID, topic prefix, polling and opt-in commands. It sends secrets only in a
@@ -508,14 +510,22 @@ bounded JSON POST; there is no LAN administration server or secret readback.
 writes while Wi-Fi runs. HTTP 202 means pending, not durable. The next boot
 prints `SETTINGS: durable record loaded` only after CRC validation/readback.
 Stored settings override the existing optional `-X` settings (`WiFiSSID`,
-`WiFiPassword`, `MoonrakerHost`, `MQTTHost`, etc.). An optional `SetupPassword` build override can replace the public password on
-private images until a personal password is saved. The AP is never open.
-`ForceSetup=true` can be supplied
-at build time for explicit recovery without erasing existing records.
-**This flag is permanent, not one-shot:** saving still returns to the portal on
-every reboot. To resume the bridge, rebuild and reinstall with
-`-X moonraker2mqtt/platform/esp32s3.ForceSetup=false` (or omit the flag); preserve
-the settings sectors when replacing firmware.
+`WiFiPassword`, `MoonrakerHost`, `MQTTHost`, etc.). An optional `SetupPassword`
+build override can replace the public password on private images until a
+personal password is saved. The AP is never open.
+
+#### Reopen the portal after setup
+
+**The public binary does not let you reopen the portal on demand once valid
+settings have been saved.** To reopen it, build a temporary image with
+`FIRMWARE_LDFLAGS='-X moonraker2mqtt/platform/esp32s3.ForceSetup=true'`, format it
+as described above, and reflash the board. Preserve the two settings sectors
+(`0x1fe000`–`0x1fffff`); do not erase the entire flash. Use the saved personal
+portal password to connect if one has been set.
+
+`ForceSetup` applies on every boot, including after saving. To resume normal
+bridge operation, reflash the public binary or an image built without
+`ForceSetup=true`, again preserving the settings sectors.
 
 Corrupt, unsupported-version or ambiguous storage blocks normal saves (HTTP 409)
 and offers a separate repair. To discard those records, fill in replacement

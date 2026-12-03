@@ -10,7 +10,7 @@ Un pont performant et robuste entre Moonraker (Klipper) et MQTT, écrit en Go. C
 ## Cibles disponibles
 
 - **Application hôte :** Linux, Windows et macOS ; comportement existant conservé.
-- **Firmware expérimental :** ESP32-S3 avec TinyGo, pour le Waveshare ESP32-S3-Zero. La compilation est vérifiée ; le fonctionnement sur carte reste à valider.
+- **Firmware expérimental :** ESP32-S3 avec TinyGo. Le portail de configuration a été testé sur le matériel indiqué ci-dessous.
 
 Le portage ESP32-S3 est actuellement sur `feat/esp32s3-platform-structure`, sans fusion dans `main`. Sélectionner cette branche avant de suivre les commandes de compilation ci-dessous. Les instructions YAML, variables d’environnement, logs fichiers et systemd concernent uniquement l’application hôte. Voir [Firmware ESP32-S3](#firmware-esp32-s3-expérimental) pour la configuration embarquée et ses limites.
 
@@ -409,7 +409,8 @@ GOOS=darwin GOARCH=arm64 go build -o moonraker2mqtt-darwin-arm64 ./cmd/moonraker
 
 ### Prérequis
 
-- Waveshare ESP32-S3-Zero (ESP32-S3FH4R2), câble USB-C de données et réseau Wi-Fi 2,4 GHz de confiance.
+- Waveshare ESP32-S3-Zero (ESP32-S3FH4R2) avec puce ESP32-S3 de révision **v0.2** et **flash SPI de 4 Mio**. Le stockage des réglages exige l’identifiant JEDEC `0x464016` (`esptool flash-id` : `Manufacturer: 46`, `Device: 4016`). Une carte dont la révision de puce ou l’identifiant flash diffère peut afficher le portail, mais ne peut pas enregistrer les réglages.
+- Câble USB-C de données et réseau Wi-Fi 2,4 GHz de confiance.
 - Moonraker et un broker MQTT privé accessibles depuis la carte ; utiliser leurs adresses réseau, pas `localhost`.
 - Python 3 avec `esptool` v5 d’Espressif pour installer l’image. Go et Docker ne sont nécessaires que pour compiler depuis les sources.
 
@@ -498,9 +499,10 @@ Faites la première configuration dans un endroit de confiance : le mot de passe
 initial est public et le portail utilise HTTP. Le formulaire exige un mot de
 passe personnel pour le portail (12 à 63 caractères ASCII imprimables, différent
 du mot de passe initial). Il est enregistré au redémarrage avec les réglages et
-utilisé à la prochaine ouverture du portail. Pour le changer, saisissez-en un
-nouveau dans le formulaire avant de sauvegarder. Il n’est jamais affiché ni
-prérempli. DHCP est actif ; pas de DNS captif automatique.
+utilisé à la prochaine ouverture du portail. Pour le changer après la première
+configuration, rouvrir d’abord le portail comme indiqué ci-dessous, puis saisir
+un nouveau mot de passe dans le formulaire. Il n’est jamais affiché ni prérempli.
+DHCP est actif ; pas de DNS captif automatique.
 Le formulaire couvre Wi-Fi, hôte/port/clé API Moonraker, hôte/port/authentification
 MQTT, identifiant client, préfixe des topics, polling et commandes optionnelles.
 Les secrets passent dans un POST JSON borné, jamais dans une URL. Aucun serveur
@@ -513,12 +515,21 @@ après vérification CRC et relecture. Les paramètres persistants remplacent le
 anciens paramètres `-X` optionnels (`WiFiSSID`, `MoonrakerHost`, `MQTTHost`, etc.).
 Une image privée peut remplacer le mot de passe initial via l’option de
 compilation `SetupPassword`, tant qu’aucun mot de passe personnel n’est enregistré.
-Le point d’accès n’est jamais ouvert. Une recompilation avec `ForceSetup=true` permet de revenir explicitement au portail sans effacer
-les paramètres existants.
-**Ce flag est permanent, pas à usage unique :** après sauvegarde, chaque reboot
-revient encore au portail. Pour reprendre le pont, recompiler et réinstaller avec
-`-X moonraker2mqtt/platform/esp32s3.ForceSetup=false` (ou omettre le flag), en
-préservant les secteurs de paramètres pendant le remplacement du firmware.
+Le point d’accès n’est jamais ouvert.
+
+#### Rouvrir le portail après la première configuration
+
+**Une fois des réglages valides enregistrés, le binaire public ne permet pas de
+rouvrir le portail à la demande.** Pour y revenir, compiler une image temporaire
+avec `FIRMWARE_LDFLAGS='-X moonraker2mqtt/platform/esp32s3.ForceSetup=true'`, la
+formater comme indiqué ci-dessus, puis la flasher sur la carte. Préserver les
+deux secteurs de réglages (`0x1fe000`–`0x1fffff`) : ne pas effacer toute la flash.
+Pour se connecter, utiliser le mot de passe personnel du portail s’il a été
+enregistré.
+
+`ForceSetup` s’applique à chaque démarrage, y compris après une sauvegarde.
+Pour remettre le pont en service, reflasher le binaire public ou une image
+compilée sans `ForceSetup=true`, toujours en préservant les secteurs de réglages.
 
 Un stockage corrompu, une version inconnue ou des générations ambiguës bloquent
 la sauvegarde normale (HTTP 409) et proposent une réparation distincte. Saisir
