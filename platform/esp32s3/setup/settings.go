@@ -11,20 +11,23 @@ import (
 
 const MaxSettings = 3072
 
+const DefaultPortalPassword = "Bridge-3YMM6-J8AQV"
+
 type Settings struct {
-	SSID          string `json:"ssid"`
-	WiFiPassword  string `json:"wifi_password"`
-	MoonrakerHost string `json:"moonraker_host"`
-	MoonrakerPort int    `json:"moonraker_port"`
-	APIKey        string `json:"api_key"`
-	MQTTHost      string `json:"mqtt_host"`
-	MQTTPort      int    `json:"mqtt_port"`
-	MQTTUsername  string `json:"mqtt_username"`
-	MQTTPassword  string `json:"mqtt_password"`
-	ClientID      string `json:"client_id"`
-	TopicPrefix   string `json:"topic_prefix"`
-	Commands      bool   `json:"commands"`
-	PollSeconds   int    `json:"poll_seconds"`
+	PortalPassword string `json:"portal_password,omitempty"`
+	SSID           string `json:"ssid"`
+	WiFiPassword   string `json:"wifi_password"`
+	MoonrakerHost  string `json:"moonraker_host"`
+	MoonrakerPort  int    `json:"moonraker_port"`
+	APIKey         string `json:"api_key"`
+	MQTTHost       string `json:"mqtt_host"`
+	MQTTPort       int    `json:"mqtt_port"`
+	MQTTUsername   string `json:"mqtt_username"`
+	MQTTPassword   string `json:"mqtt_password"`
+	ClientID       string `json:"client_id"`
+	TopicPrefix    string `json:"topic_prefix"`
+	Commands       bool   `json:"commands"`
+	PollSeconds    int    `json:"poll_seconds"`
 }
 
 func host(s string) bool {
@@ -49,7 +52,25 @@ func clean(s string, max int) bool {
 	}
 	return true
 }
+
+// ValidPortalPassword accepts printable ASCII WPA2 passphrases distinct from
+// the public bootstrap password. Empty saved values remain valid for upgrades.
+func ValidPortalPassword(s string) bool {
+	if len(s) < 12 || len(s) > 63 || s == DefaultPortalPassword {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < 32 || s[i] > 126 {
+			return false
+		}
+	}
+	return true
+}
+
 func (s Settings) Validate() error {
+	if s.PortalPassword != "" && !ValidPortalPassword(s.PortalPassword) {
+		return errors.New("invalid portal password")
+	}
 	if len(s.SSID) < 1 || !clean(s.SSID, 32) || !clean(s.WiFiPassword, 63) || (s.WiFiPassword != "" && len(s.WiFiPassword) < 8) {
 		return errors.New("invalid Wi-Fi settings")
 	}

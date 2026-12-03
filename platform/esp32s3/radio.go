@@ -9,6 +9,7 @@ import "C"
 
 import (
 	"errors"
+
 	"net"
 	"net/netip"
 	"time"
@@ -215,6 +216,9 @@ func (d *radioDriver) Stop() error { return espradio.Stop() }
 // invoked before bridge clients exist or after joined shutdown; settings remain
 // sealed, and changing them still uses the existing reboot-only RTC handoff.
 func (n *radioLink) NetConnectAP(p link.APConnectParams) error {
+	if p.APConfig.AuthOpen {
+		return errors.New("setup requires WPA2")
+	}
 	if err := n.disconnect(); err != nil {
 		return err
 	}
@@ -243,5 +247,6 @@ func (n *radioLink) NetConnectAP(p link.APConnectParams) error {
 		}
 	}
 	println("RADIO: setup AP ready")
+
 	return nil
 }

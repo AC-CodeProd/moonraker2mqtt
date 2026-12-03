@@ -16,13 +16,14 @@ const MaxHeaders = 2048
 // One request per connection, one connection handled at a time. All errors are
 // fixed public messages: never reflect credentials or decoder input.
 type Portal struct {
-	Token       string
-	Save        func([]byte) error // stage only, never flash; called after validation
-	Page        string
-	Recovery    bool               // normal saves blocked; requires separate confirmed repair
-	Unavailable bool               // backend I/O errors: no staging or destructive recovery
-	Repair      func([]byte) error // stage explicit repair only, never flash
-	Cancel      func()             // required if callbacks publish RTC; failure invalidates it, retry must resubmit
+	Token                 string
+	RequirePortalPassword bool
+	Save                  func([]byte) error // stage only, never flash; called after validation
+	Page                  string
+	Recovery              bool               // normal saves blocked; requires separate confirmed repair
+	Unavailable           bool               // backend I/O errors: no staging or destructive recovery
+	Repair                func([]byte) error // stage explicit repair only, never flash
+	Cancel                func()             // required if callbacks publish RTC; failure invalidates it, retry must resubmit
 }
 
 func (p *Portal) Handle(c net.Conn) bool {
@@ -84,7 +85,8 @@ func (p *Portal) handle(c net.Conn) (accepted bool, responseErr error) {
 	if _, err = io.ReadFull(r, body); err != nil {
 		return false, respond(c, 400, "text/plain", "Corps incomplet")
 	}
-	if _, err = Decode(body); err != nil {
+	settings, err := Decode(body)
+	if err != nil || (p.RequirePortalPassword && settings.PortalPassword == "") {
 		return false, respond(c, 422, "text/plain", "Paramètres invalides")
 	}
 	if p.Unavailable {

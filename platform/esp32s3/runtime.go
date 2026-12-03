@@ -43,7 +43,7 @@ func Run() {
 	netdev.UseNetdev(radio)
 	setupMode := func() {
 		println("SETUP: entering recovery; durable settings preserved")
-		if e := runPortal(radio, savedErr); e != nil {
+		if e := runPortal(radio, settings.PortalPassword, savedErr); e != nil {
 			log.Error("Setup portal unavailable; reset or rebuild required")
 		}
 		safeIdle()
