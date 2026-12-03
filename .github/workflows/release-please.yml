@@ -72,6 +72,7 @@ jobs:
         with:
           name: coverage-report-${{ matrix.variant }}
           path: coverage.out
+          overwrite: true
 
   build:
     runs-on: ubuntu-latest
@@ -120,6 +121,7 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: 0
+        shell: bash
         run: |
           # Create builds directory
           mkdir -p builds
@@ -133,8 +135,9 @@ jobs:
           PKG_VER=$(go list -m -f '{{.Path}}')/version
           
           # Build with version info
-          go build \
-            -ldflags="-w -s -X '${PKG_VER}.Version=${{ steps.version.outputs.version }}' -X '${PKG_VER}.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)' -X '${PKG_VER}.GitCommit=${GITHUB_SHA::8}' -X '${PKG_VER}.GitURL=https://github.com/${{ github.repository }}'" \
+          build_date=$(date -u -d "$(git show -s --format=%cI HEAD)" +%Y-%m-%dT%H:%M:%SZ)
+          go build -trimpath \
+            -ldflags="-w -s -X '${PKG_VER}.Version=${{ steps.version.outputs.version }}' -X '${PKG_VER}.BuildDate=$build_date' -X '${PKG_VER}.GitCommit=${GITHUB_SHA::8}' -X '${PKG_VER}.GitURL=https://github.com/${{ github.repository }}'" \
             -o "builds/${BINARY_NAME}" \
             ./cmd/moonraker2mqtt
           
@@ -149,6 +152,8 @@ jobs:
         with:
           name: moonraker2mqtt-${{ matrix.goos }}-${{ matrix.goarch }}
           path: builds/*
+          overwrite: true
+          if-no-files-found: error
 
   build-firmware:
     name: Build and verify ESP32-S3 firmware
@@ -185,6 +190,7 @@ jobs:
         with:
           name: firmware-esp32-s3
           path: ${{ runner.temp }}/esp32s3-asset/firmware-esp32-s3.bin
+          overwrite: true
           if-no-files-found: error
 
   release:
@@ -206,33 +212,84 @@ jobs:
   upload-release-assets:
     runs-on: ubuntu-latest
     needs: release
-    if: ${{ needs.release.outputs.release_created == 'true' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Resolve release for this build commit
+        id: target
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}
+          RELEASE_CREATED: ${{ needs.release.outputs.release_created }}
+          RELEASE_TAG: ${{ needs.release.outputs.tag_name }}
+          RELEASE_VERSION: ${{ needs.release.outputs.version }}
+          RELEASE_SHA: ${{ needs.release.outputs.release_sha }}
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          case "$RELEASE_CREATED" in
+            true)
+              tag=$RELEASE_TAG
+              version=$RELEASE_VERSION
+              if [[ "$RELEASE_SHA" != "$GITHUB_SHA" ]]; then
+                echo '::error::Release tag and build commit differ; refusing to attach assets from another revision.'
+                exit 1
+              fi
+              ;;
+            false|'')
+              # A full rerun may have no newly created release.
+              version=$(<VERSION)
+              tag="v$version"
+              ;;
+            *) echo '::error::Unexpected Release Please output'; exit 1 ;;
+          esac
+          [[ "$tag" == "v$version" ]]
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]
+          ref="refs/tags/$tag"
+          if refs=$(git ls-remote --exit-code origin "$ref" "$ref^{}"); then
+            direct=$(awk -v ref="$ref" '$2 == ref { print $1 }' <<< "$refs")
+            peeled=$(awk -v ref="$ref^{}" '$2 == ref { print $1 }' <<< "$refs")
+            [[ "$direct" =~ ^[0-9a-f]{40}$ && ( -z "$peeled" || "$peeled" =~ ^[0-9a-f]{40}$ ) ]]
+            if [[ "${peeled:-$direct}" != "$GITHUB_SHA" ]]; then
+              if [[ "$RELEASE_CREATED" != true ]]; then
+                echo "No release for this build commit ($tag points elsewhere)."
+                exit 0
+              fi
+              echo '::error::Remote tag does not point to the build commit.'
+              exit 1
+            fi
+          else
+            rc=$?
+            if [[ "$rc" == 2 && "$RELEASE_CREATED" != true ]]; then
+              echo "No release tag for this build commit."
+              exit 0
+            fi
+            exit "$rc"
+          fi
+          [[ "$(gh release view "$tag" --json tagName --jq .tagName)" == "$tag" ]]
+          printf 'tag=%s\nversion=%s\n' "$tag" "$version" >> "$GITHUB_OUTPUT"
+
       - name: Download all build artifacts
+        if: ${{ steps.target.outputs.tag != '' }}
         uses: actions/download-artifact@v4
         with:
           path: artifacts
 
       - name: Prepare release assets
+        if: ${{ steps.target.outputs.tag != '' }}
         shell: bash
         env:
-          RELEASE_TAG: ${{ needs.release.outputs.tag_name }}
-          RELEASE_VERSION: ${{ needs.release.outputs.version }}
-          RELEASE_SHA: ${{ needs.release.outputs.release_sha }}
+          RELEASE_VERSION: ${{ steps.target.outputs.version }}
         run: |
-          [[ "$RELEASE_TAG" == "v$RELEASE_VERSION" ]]
-          [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]
-          if [[ "$RELEASE_SHA" != "$GITHUB_SHA" ]]; then
-            echo '::error::Release tag and build commit differ; refusing to attach assets from another revision.'
-            exit 1
-          fi
           mkdir -p release-assets
           
-          # Copy all binaries to release-assets directory
-          find artifacts -name "moonraker2mqtt-*" -type f -exec cp {} release-assets/ \;
+          for target in linux-amd64 linux-arm64 windows-amd64 darwin-amd64 darwin-arm64; do
+            name="moonraker2mqtt-${RELEASE_VERSION}-${target}"
+            if [[ "$target" == windows-* ]]; then name+=.exe; fi
+            asset="artifacts/moonraker2mqtt-${target}/${name}"
+            test -s "$asset"
+            cp "$asset" "release-assets/$name"
+          done
           firmware=artifacts/firmware-esp32-s3/firmware-esp32-s3.bin
           test -s "$firmware"
           cp "$firmware" "release-assets/firmware-${RELEASE_VERSION}-esp32-s3.bin"
@@ -246,8 +303,29 @@ jobs:
           ls -la
 
       - name: Upload release assets
+        if: ${{ steps.target.outputs.tag != '' }}
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ needs.release.outputs.tag_name }}
+          GH_TOKEN: ${{ secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.target.outputs.tag }}
         run: |
-          gh release upload "$RELEASE_TAG" release-assets/*
+          # Check all existing assets before sending anything. Keep matching
+          # files, refuse conflicts, and upload the checksum manifest last.
+          existing=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name')
+          mkdir existing-assets
+          missing=()
+          for file in release-assets/moonraker2mqtt-* release-assets/firmware-*.bin release-assets/checksums.txt; do
+            name=${file##*/}
+            if grep -Fxq -- "$name" <<< "$existing"; then
+              gh release download "$RELEASE_TAG" --pattern "$name" --dir existing-assets
+              if ! cmp -s "$file" "existing-assets/$name"; then
+                echo "::error::Existing release asset differs: $name. Nothing overwritten."
+                exit 1
+              fi
+            else
+              missing+=("$file")
+            fi
+          done
+          for file in "${missing[@]}"; do
+            gh release upload "$RELEASE_TAG" "$file"
+          done
