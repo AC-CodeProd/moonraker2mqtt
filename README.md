@@ -12,7 +12,7 @@ A performant and robust bridge between Moonraker (Klipper) and MQTT, written in 
 - **Hosted application:** Linux, Windows and macOS; existing runtime behavior is preserved.
 - **Experimental firmware:** ESP32-S3 with TinyGo. The setup portal has been tested on the hardware listed below.
 
-The ESP32-S3 work is currently on `feat/esp32s3-platform-structure`, not merged into `main`. Select this branch before following the source build instructions below. YAML, environment variables, file logs and systemd instructions apply to the hosted application only. See [ESP32-S3 firmware](#esp32-s3-firmware-experimental) for embedded settings and limitations.
+The ESP32-S3 firmware is available from [release v0.5.0](https://github.com/AC-CodeProd/moonraker2mqtt/releases/tag/v0.5.0), and its source is on `main`. YAML, environment variables, file logs and systemd instructions apply to the hosted application only. See [ESP32-S3 firmware](#esp32-s3-firmware-experimental) for installation, setup and limitations.
 
 ## 🚀 Features
 
@@ -53,7 +53,6 @@ sudo mv moonraker2mqtt-*-linux-amd64 /usr/local/bin/moonraker2mqtt
 ```bash
 git clone https://github.com/AC-CodeProd/moonraker2mqtt.git
 cd moonraker2mqtt
-git switch feat/esp32s3-platform-structure
 go mod download
 go build -o moonraker2mqtt ./cmd/moonraker2mqtt
 ```
@@ -329,7 +328,6 @@ sudo systemctl status moonraker2mqtt
 ```bash
 git clone https://github.com/AC-CodeProd/moonraker2mqtt.git
 cd moonraker2mqtt
-git switch feat/esp32s3-platform-structure
 
 # Install dependencies
 go mod download
@@ -418,7 +416,8 @@ GOOS=darwin GOARCH=arm64 go build -o moonraker2mqtt-darwin-arm64 ./cmd/moonraker
 ### Install from a GitHub release
 
 Download `firmware-<version>-esp32-s3.bin` and `checksums.txt` from the same
-GitHub release. The image contains no per-user configuration. Replace
+GitHub release (for example, `firmware-0.5.0-esp32-s3.bin` from v0.5.0).
+The image contains no per-user configuration. Replace
 `<version>` and the serial port below with the downloaded version and your port.
 
 ```sh
