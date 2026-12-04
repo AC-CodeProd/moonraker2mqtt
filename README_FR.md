@@ -12,7 +12,7 @@ Un pont performant et robuste entre Moonraker (Klipper) et MQTT, écrit en Go. C
 - **Application hôte :** Linux, Windows et macOS ; comportement existant conservé.
 - **Firmware expérimental :** ESP32-S3 avec TinyGo. Le portail de configuration a été testé sur le matériel indiqué ci-dessous.
 
-Le portage ESP32-S3 est actuellement sur `feat/esp32s3-platform-structure`, sans fusion dans `main`. Sélectionner cette branche avant de suivre les commandes de compilation ci-dessous. Les instructions YAML, variables d’environnement, logs fichiers et systemd concernent uniquement l’application hôte. Voir [Firmware ESP32-S3](#firmware-esp32-s3-expérimental) pour la configuration embarquée et ses limites.
+Le firmware ESP32-S3 est disponible depuis la [version v0.5.0](https://github.com/AC-CodeProd/moonraker2mqtt/releases/tag/v0.5.0) et son code source est sur `main`. Les instructions sur YAML, les variables d’environnement, les fichiers de log et systemd concernent uniquement l’application hôte. Voir [Firmware ESP32-S3](#firmware-esp32-s3-expérimental) pour l’installation, la configuration et ses limites.
 
 ## 🚀 Fonctionnalités
 
@@ -51,7 +51,6 @@ sudo mv moonraker2mqtt-*-linux-amd64 /usr/local/bin/moonraker2mqtt
 ```bash
 git clone https://github.com/AC-CodeProd/moonraker2mqtt.git
 cd moonraker2mqtt
-git switch feat/esp32s3-platform-structure
 go mod download
 go build -o moonraker2mqtt ./cmd/moonraker2mqtt
 ```
@@ -327,7 +326,6 @@ sudo systemctl status moonraker2mqtt
 ```bash
 git clone https://github.com/AC-CodeProd/moonraker2mqtt.git
 cd moonraker2mqtt
-git switch feat/esp32s3-platform-structure
 
 # Installation des dépendances
 go mod download
@@ -417,7 +415,8 @@ GOOS=darwin GOARCH=arm64 go build -o moonraker2mqtt-darwin-arm64 ./cmd/moonraker
 ### Installation depuis une release GitHub
 
 Télécharger `firmware-<version>-esp32-s3.bin` et `checksums.txt` depuis la même
-release GitHub. L’image ne contient aucun réglage utilisateur. Remplacer
+version publiée sur GitHub (par exemple `firmware-0.5.0-esp32-s3.bin` pour la
+v0.5.0). L’image ne contient aucun réglage utilisateur. Remplacer
 `<version>` et le port série ci-dessous par la version téléchargée et le port de la carte.
 
 ```sh
