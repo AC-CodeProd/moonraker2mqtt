@@ -238,7 +238,8 @@ jobs:
               ;;
             false|'')
               # A full rerun may have no newly created release.
-              version=$(<VERSION)
+              # VERSION includes the Release Please inline marker.
+              version=$(awk 'NR == 1 { print $1; exit }' VERSION)
               tag="v$version"
               ;;
             *) echo '::error::Unexpected Release Please output'; exit 1 ;;
